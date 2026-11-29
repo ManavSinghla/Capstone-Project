@@ -1,0 +1,11 @@
+{
+  "include": ["ocr-service"],
+  "exclude": ["**/node_modules", "**/.git", "**/__pycache__", "legal-metrology-ocr"],
+  "extraPaths": ["ocr-service"],
+  "executionEnvironments": [
+    {
+      "root": "ocr-service",
+      "extraPaths": ["."]
+    }
+  ]
+}

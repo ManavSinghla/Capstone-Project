@@ -15,11 +15,11 @@ import time
 import cv2
 import numpy as np
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
-from ...schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType
-from ...preprocessing.quality_checker import assess_quality
-from ...preprocessing.image_cleaner import preprocess
-from ...core.config import settings
-from ...engines.mock_engine import MockOCREngine
+from app.schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType
+from app.preprocessing.quality_checker import assess_quality
+from app.preprocessing.image_cleaner import preprocess
+from app.core.config import settings
+from app.engines.mock_engine import MockOCREngine
 
 router = APIRouter()
 logger = logging.getLogger("ocr_service")
