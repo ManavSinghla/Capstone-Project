@@ -23,7 +23,24 @@ const app = express();
 
 // --- Security & Utility Middleware -------------------------------------------
 app.use(helmet());
-app.use(cors({ origin: env.NODE_ENV === 'development' ? '*' : false }));
+// In development: allow all origins.
+// In production: allow origins listed in CORS_ORIGINS env var (comma-separated),
+// plus always allow same-origin (no Origin header) for server-to-server calls.
+const allowedOrigins = env.CORS_ORIGINS
+  ? env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+  : [];
+
+app.use(cors({
+  origin: env.NODE_ENV === 'development'
+    ? '*'
+    : (origin, cb) => {
+        // Allow requests with no origin (curl, Render health checks, server-to-server)
+        if (!origin) return cb(null, true);
+        if (allowedOrigins.includes(origin)) return cb(null, true);
+        cb(new Error(`CORS: origin '${origin}' not allowed`));
+      },
+  credentials: true,
+}));
 app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));

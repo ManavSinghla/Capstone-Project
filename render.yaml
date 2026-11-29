@@ -32,3 +32,7 @@ services:
         value: "15"
       - key: ALLOWED_MIME_TYPES
         value: "image/jpeg,image/png,image/webp,image/tiff"
+      - key: CORS_ORIGINS
+        value: "https://capstone-project-two-phi.vercel.app"
+      - key: OCR_SERVICE_URL
+        value: "https://legal-metrology-ocr.onrender.com/api/v1/ocr/process-image"

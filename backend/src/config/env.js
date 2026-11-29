@@ -29,6 +29,9 @@ const schema = z.object({
     .string()
     .default('image/jpeg,image/png,image/webp,image/tiff')
     .transform((s) => s.split(',').map((t) => t.trim())),
+  // Comma-separated list of allowed CORS origins in production.
+  // e.g. "https://my-app.vercel.app,https://my-custom-domain.com"
+  CORS_ORIGINS: z.string().default(''),
 });
 
 const result = schema.safeParse(process.env);
