@@ -1,8 +1,5 @@
 """
-test_ocr_contract.py - Validates OCR HTTP contract using MockOCREngine
-
-Ensures the /api/v1/ocr/process-image endpoint returns the schema
-expected by the Express backend, without loading PaddleOCR weights.
+test_ocr_contract.py - Validates OCR HTTP contract, engine modes, and failure behavior.
 
 Run: cd ocr-service && python -m pytest tests/ -v
 """
@@ -10,14 +7,20 @@ Run: cd ocr-service && python -m pytest tests/ -v
 import io
 import pytest
 from fastapi.testclient import TestClient
-from app.main import app
+from app.main import app, _load_engine_state, _apply_state
+from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
 
 
 @pytest.fixture(autouse=True)
-def inject_mock_engine():
-    """Replace the real engine with the mock for all tests in this module."""
+def reset_engine_state():
+    """Default to MockOCREngine for contract tests and clean up state afterwards."""
     app.state.ocr_engine = MockOCREngine()
+    app.state.engine_name = "mock"
+    app.state.is_mock = True
+    app.state.engine_healthy = True
+    app.state.engine_error = None
+    yield
 
 
 @pytest.fixture
@@ -34,13 +37,32 @@ def make_fake_image_bytes():
     return buf.tobytes()
 
 
-def test_health(client):
+def test_health_mock_mode(client):
     resp = client.get("/health")
     assert resp.status_code == 200
-    assert resp.json()["status"] == "ok"
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["healthy"] is True
+    assert body["engine"] == "mock"
+    assert body["is_mock"] is True
 
 
-def test_process_image_returns_expected_schema(client):
+def test_health_unavailable_returns_503(client):
+    app.state.ocr_engine = None
+    app.state.engine_name = "unavailable"
+    app.state.is_mock = False
+    app.state.engine_healthy = False
+    app.state.engine_error = "PaddleOCR failed to initialize."
+
+    resp = client.get("/health")
+    assert resp.status_code == 503
+    body = resp.json()
+    assert body["status"] == "unhealthy"
+    assert body["healthy"] is False
+    assert body["is_mock"] is False
+
+
+def test_process_image_returns_expected_schema_and_mock_flag(client):
     img_bytes = make_fake_image_bytes()
     resp = client.post(
         "/api/v1/ocr/process-image",
@@ -51,6 +73,8 @@ def test_process_image_returns_expected_schema(client):
     body = resp.json()
 
     assert body["success"] is True
+    assert body["engine"] == "mock"
+    assert body["is_mock"] is True
     assert isinstance(body["processing_time_ms"], int)
     assert "image_metadata" in body
     assert "text_blocks" in body
@@ -70,8 +94,60 @@ def test_process_image_returns_expected_schema(client):
             assert key in bb
 
 
+def test_process_image_returns_503_when_engine_unavailable(client):
+    app.state.ocr_engine = None
+    img_bytes = make_fake_image_bytes()
+    resp = client.post(
+        "/api/v1/ocr/process-image",
+        files={"file": ("test.jpg", io.BytesIO(img_bytes), "image/jpeg")},
+        data={"panel_type": "PDP"},
+    )
+    assert resp.status_code == 503
+
+
+def test_process_image_runtime_failure_does_not_fallback_to_mock(client):
+    class BrokenEngine:
+        def extract(self, image):
+            raise RuntimeError("Out of memory during inference")
+
+    app.state.ocr_engine = BrokenEngine()
+    app.state.engine_name = "paddleocr"
+    app.state.is_mock = False
+
+    img_bytes = make_fake_image_bytes()
+    resp = client.post(
+        "/api/v1/ocr/process-image",
+        files={"file": ("test.jpg", io.BytesIO(img_bytes), "image/jpeg")},
+        data={"panel_type": "PDP"},
+    )
+    assert resp.status_code == 500
+    assert resp.json().get("success") is not True
+
+
+def test_load_engine_state_never_silently_mocks_in_paddle_mode(monkeypatch):
+    import sys
+    monkeypatch.setattr(settings, "OCR_ENGINE", "paddle")
+    monkeypatch.setattr(settings, "ALLOW_MOCK_FALLBACK", False)
+    # Simulate missing/failing paddleocr import
+    monkeypatch.setitem(sys.modules, "paddleocr", None)
+
+    state = _load_engine_state()
+    assert state["ocr_engine"] is None
+    assert state["engine_healthy"] is False
+    assert state["is_mock"] is False
+    assert state["engine_name"] == "unavailable"
+
+
+def test_load_engine_state_explicit_mock_mode(monkeypatch):
+    monkeypatch.setattr(settings, "OCR_ENGINE", "mock")
+    state = _load_engine_state()
+    assert isinstance(state["ocr_engine"], MockOCREngine)
+    assert state["engine_healthy"] is True
+    assert state["is_mock"] is True
+    assert state["engine_name"] == "mock"
+
+
 def test_rejects_oversized_file(client):
-    # Send more bytes than MAX_IMAGE_SIZE_MB (default 15MB)
     large = b"x" * (16 * 1024 * 1024)
     resp = client.post(
         "/api/v1/ocr/process-image",

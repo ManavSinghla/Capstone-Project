@@ -13,13 +13,56 @@ import { runComplianceCheck } from '../compliance-engine/index.js';
 import { normalizeDeclarations } from '../compliance-engine/normalizer.js';
 import { uploadMiddleware, magicNumberValidationMiddleware } from '../middlewares/upload.middleware.js';
 import { sendImageToOcrService } from '../services/ocr-client.service.js';
-import { sha256File } from '../services/file-storage.service.js';
+import { sha256File, moveToInspectionDir } from '../services/file-storage.service.js';
 import { generateCompliancePdfStream } from '../services/pdf-report.service.js';
+import { env } from '../config/env.js';
 
 const router = Router();
 
-// In-memory store for inspection sessions & audit trail (PRD Section 8 / FR-6.1)
+// In-memory store for inspection sessions & audit trail (bounded to prevent unbounded memory growth)
+// ponytail: single-instance Map capped at 100 sessions; replace with Prisma DB persistence for multi-instance scale.
 export const inspectionsStore = new Map();
+const MAX_STORED_INSPECTIONS = 100;
+
+const ALLOWED_DECLARATION_FIELDS = new Set([
+  'mrp',
+  'unit_sale_price',
+  'net_quantity',
+  'mfg_date',
+  'expiry_date',
+  'manufacturer',
+  'country_of_origin',
+  'customer_care',
+  'generic_name',
+]);
+
+function saveInspectionRecord(id, record) {
+  if (!inspectionsStore.has(id) && inspectionsStore.size >= MAX_STORED_INSPECTIONS) {
+    const oldestKey = inspectionsStore.keys().next().value;
+    if (oldestKey) {
+      inspectionsStore.delete(oldestKey);
+      const oldDir = path.join(env.STORAGE_DIR, oldestKey);
+      try { fs.rmSync(oldDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  }
+  inspectionsStore.set(id, record);
+}
+
+function sanitizeInspection(record) {
+  if (!record) return null;
+  const { internalImagePath, ...safeRecord } = record; // eslint-disable-line no-unused-vars
+  if (Array.isArray(safeRecord.images)) {
+    safeRecord.images = safeRecord.images.map(({ filePath, ...rest }) => rest); // eslint-disable-line no-unused-vars
+  }
+  return safeRecord;
+}
+
+function safeUnlink(filePath) {
+  if (!filePath) return;
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch { /* ignore */ }
+}
 
 // Verified legal rule catalog for LM(PC) Rules 2011 (as amended 2021/2022)
 export const DEFAULT_RULES = [
@@ -38,7 +81,7 @@ export const DEFAULT_RULES = [
     title: 'Unit Sale Price (USP) per standard base unit',
     legalCitation: 'Rule 6(11) of the Legal Metrology (Packaged Commodities) Rules, 2011',
     gazetteRef: 'GSR 779(E), 2021 & GSR 247(E), 2022',
-    isProvisional: false,
+    isProvisional: true, // Matches prisma/seed.js & docs/legal_references.md until gazette exemptions verified
     isActive: true,
   },
   {
@@ -483,29 +526,36 @@ export const PRESETS = [
 /**
  * Computes Principal Display Panel (PDP) area in cm² according to Rule 7.
  * - Rectangular: height * width
- * - Cylindrical: 0.4 * height * circumference
+ * - Cylindrical: 0.4 * height * circumference (or 0.4 * height * pi * diameter_cm)
+ * Returns null if required positive dimensions are missing/invalid.
  */
 export function calculatePdpArea(shape, dimensions = {}) {
+  if (!dimensions || typeof dimensions !== 'object') return null;
   const s = String(shape || 'RECTANGULAR').toUpperCase();
+  const h = Number(dimensions.height_cm ?? dimensions.height ?? 0);
+  if (!Number.isFinite(h) || h <= 0) return null;
+
   if (s === 'CYLINDRICAL') {
-    const h = parseFloat(dimensions.height_cm || dimensions.height || 0);
-    const c = parseFloat(dimensions.circumference_cm || dimensions.circumference || 0);
-    if (h > 0 && c > 0) return parseFloat((0.4 * h * c).toFixed(2));
+    const c = Number(dimensions.circumference_cm ?? dimensions.circumference ?? 0);
+    if (Number.isFinite(c) && c > 0) return parseFloat((0.4 * h * c).toFixed(2));
+    const d = Number(dimensions.diameter_cm ?? dimensions.diameter ?? 0);
+    if (Number.isFinite(d) && d > 0) return parseFloat((0.4 * h * Math.PI * d).toFixed(2));
+    return null;
   }
-  const h = parseFloat(dimensions.height_cm || dimensions.height || 0);
-  const w = parseFloat(dimensions.width_cm || dimensions.width || 0);
-  if (h > 0 && w > 0) return parseFloat((h * w).toFixed(2));
-  return 120.0;
+
+  const w = Number(dimensions.width_cm ?? dimensions.width ?? 0);
+  if (Number.isFinite(w) && w > 0) return parseFloat((h * w).toFixed(2));
+  return null;
 }
 
 // --- Zod Input Validation Schemas (NFR-3.1 & Milestone 4) ----------------------
 
 const dimensionsSchema = z.object({
-  height_cm: z.number().positive().optional(),
-  width_cm: z.number().positive().optional(),
-  depth_cm: z.number().positive().optional(),
-  diameter_cm: z.number().positive().optional(),
-  circumference_cm: z.number().positive().optional(),
+  height_cm: z.number().finite().positive().max(10000).optional(),
+  width_cm: z.number().finite().positive().max(10000).optional(),
+  depth_cm: z.number().finite().nonnegative().max(10000).optional(),
+  diameter_cm: z.number().finite().positive().max(10000).optional(),
+  circumference_cm: z.number().finite().positive().max(10000).optional(),
 }).optional();
 
 const createInspectionSchema = z.object({
@@ -515,20 +565,78 @@ const createInspectionSchema = z.object({
   dimensions: dimensionsSchema,
 });
 
+const reEvaluateSchema = z.object({
+  declarations: z.record(z.any()).default({}),
+  packageShape: z.enum(['RECTANGULAR', 'CYLINDRICAL']).default('RECTANGULAR'),
+  dimensions: dimensionsSchema.default({}),
+  pdpAreaSqCm: z.number().finite().positive().optional(),
+  context: z.object({
+    minObservedFontHeightMm: z.number().finite().positive().nullable().optional(),
+  }).optional(),
+});
+
 const reportGenerateSchema = z.object({
   inspectionId: z.string().trim().max(80).optional(),
   productName: z.string().trim().min(1).max(200),
   brandName: z.string().trim().max(100).optional(),
   packageShape: z.enum(['RECTANGULAR', 'CYLINDRICAL']).optional(),
   dimensions: dimensionsSchema,
-  pdpAreaSqCm: z.number().nonnegative().optional(),
+  pdpAreaSqCm: z.number().finite().nonnegative().nullable().optional(),
   overallStatus: z.string().optional(),
   declarations: z.record(z.any()).optional(),
   evaluations: z.array(z.any()).optional(),
-  quality: z.any().optional(),
+  quality: z.any().nullable().optional(),
+  isDemoMode: z.boolean().optional(),
+  isMockOcr: z.boolean().optional(),
+  dataSource: z.string().trim().max(40).optional(),
   inspectorName: z.string().trim().max(100).optional(),
   officerDesignation: z.string().trim().max(150).optional(),
 });
+
+function validateDimensionsForShape(packageShape, dimensions = {}) {
+  const s = String(packageShape || 'RECTANGULAR').toUpperCase();
+  if (s === 'CYLINDRICAL') {
+    const h = Number(dimensions?.height_cm);
+    const c = Number(dimensions?.circumference_cm);
+    const d = Number(dimensions?.diameter_cm);
+    if (!Number.isFinite(h) || h <= 0) return 'Cylindrical height_cm must be a positive number.';
+    if ((!Number.isFinite(c) || c <= 0) && (!Number.isFinite(d) || d <= 0)) {
+      return 'Cylindrical circumference_cm (or diameter_cm) must be a positive number.';
+    }
+    if (dimensions?.depth_cm !== undefined && Number(dimensions.depth_cm) < 0) {
+      return 'depth_cm cannot be negative.';
+    }
+    return null;
+  }
+
+  const h = Number(dimensions?.height_cm);
+  const w = Number(dimensions?.width_cm);
+  if (!Number.isFinite(h) || h <= 0) return 'Rectangular height_cm must be a positive number.';
+  if (!Number.isFinite(w) || w <= 0) return 'Rectangular width_cm must be a positive number.';
+  if (dimensions?.depth_cm !== undefined && (!Number.isFinite(Number(dimensions.depth_cm)) || Number(dimensions.depth_cm) < 0)) {
+    return 'depth_cm must be zero or a positive number.';
+  }
+  return null;
+}
+
+function parseOcrPayload(ocrResult) {
+  if (!ocrResult || !Array.isArray(ocrResult.text_blocks)) {
+    throw new Error('OCR service returned an invalid response structure (missing text_blocks).');
+  }
+  const meta = ocrResult.image_metadata || ocrResult.quality || {};
+  return {
+    textBlocks: ocrResult.text_blocks,
+    isMockOcr: Boolean(ocrResult.is_mock),
+    ocrEngine: ocrResult.engine || (ocrResult.is_mock ? 'mock' : 'paddleocr'),
+    imageDimensions: (meta.width && meta.height) ? { width: meta.width, height: meta.height } : null,
+    quality: {
+      blurScore: meta.blur_score ?? 0,
+      isBlurry: Boolean(meta.is_blurry),
+      glarePercentage: meta.glare_percentage ?? 0,
+      isOverexposed: Boolean(meta.glare_percentage > 15 || meta.is_overexposed),
+    },
+  };
+}
 
 function validateBody(schema) {
   return (req, res, next) => {
@@ -585,7 +693,7 @@ router.get('/presets', (req, res) => {
 
 /**
  * GET /api/v1/presets/:id/evaluate
- * Immediate end-to-end evaluation of a preset against the compliance engine.
+ * Immediate end-to-end evaluation of a demo preset against the authoritative compliance engine.
  */
 router.get('/presets/:id/evaluate', (req, res) => {
   const preset = PRESETS.find((p) => p.id === req.params.id);
@@ -598,7 +706,7 @@ router.get('/presets/:id/evaluate', (req, res) => {
     textBlocks: preset.textBlocks,
     pdpAreaSqCm,
     ruleVersions: DEFAULT_RULES,
-    context: { minObservedFontHeightMm: 3.0 },
+    context: {}, // Never fabricate minObservedFontHeightMm
   });
 
   const inspectionId = `insp-preset-${preset.id}`;
@@ -614,14 +722,18 @@ router.get('/presets/:id/evaluate', (req, res) => {
     declarations,
     evaluations,
     overallStatus,
+    isDemoMode: true,
+    isMockOcr: false,
+    dataSource: 'DEMO_PRESET',
+    imageDimensions: { width: 600, height: 600 },
     createdAt: new Date().toISOString(),
   };
 
-  inspectionsStore.set(inspectionId, inspectionRecord);
+  saveInspectionRecord(inspectionId, inspectionRecord);
 
   res.json({
     success: true,
-    ...inspectionRecord,
+    ...sanitizeInspection(inspectionRecord),
   });
 });
 
@@ -631,6 +743,11 @@ router.get('/presets/:id/evaluate', (req, res) => {
  */
 router.post('/inspections', validateBody(createInspectionSchema), (req, res) => {
   const { productName, brandName, packageShape = 'RECTANGULAR', dimensions = { height_cm: 15, width_cm: 10, depth_cm: 5 } } = req.validatedBody;
+  const dimErr = validateDimensionsForShape(packageShape, dimensions);
+  if (dimErr) {
+    return res.status(400).json({ success: false, error: dimErr });
+  }
+
   const inspectionId = `insp-${crypto.randomUUID().slice(0, 8)}`;
   const pdpAreaSqCm = calculatePdpArea(packageShape, dimensions);
 
@@ -646,14 +763,17 @@ router.post('/inspections', validateBody(createInspectionSchema), (req, res) => 
     declarations: {},
     evaluations: [],
     overallStatus: 'NEEDS_REVIEW',
+    isDemoMode: false,
+    isMockOcr: false,
+    dataSource: 'REAL_OCR',
     createdAt: new Date().toISOString(),
   };
 
-  inspectionsStore.set(inspectionId, newInspection);
+  saveInspectionRecord(inspectionId, newInspection);
 
   res.status(201).json({
     success: true,
-    inspection: newInspection,
+    inspection: sanitizeInspection(newInspection),
   });
 });
 
@@ -668,7 +788,7 @@ router.post(
   async (req, res) => {
     const inspection = inspectionsStore.get(req.params.id);
     if (!inspection) {
-      if (req.file) try { fs.unlinkSync(req.file.path); } catch { /* ignore */ }
+      safeUnlink(req.file?.path);
       return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
     }
 
@@ -677,6 +797,9 @@ router.post(
     }
 
     const sha256 = await sha256File(req.file.path);
+    const relativePath = await moveToInspectionDir(req.file.path, inspection.inspectionId, req.file.filename);
+    const storedPath = path.join(env.STORAGE_DIR, relativePath);
+
     const imageInfo = {
       id: crypto.randomUUID(),
       filename: req.file.filename,
@@ -685,23 +808,26 @@ router.post(
       sizeBytes: req.file.size,
       sha256,
       panelType: req.body.panelType || 'PDP',
-      filePath: req.file.path,
+      filePath: storedPath,
       uploadedAt: new Date().toISOString(),
     };
 
     inspection.images.push(imageInfo);
-    inspectionsStore.set(req.params.id, inspection);
+    inspection.internalImagePath = inspection.internalImagePath || storedPath;
+    saveInspectionRecord(req.params.id, inspection);
 
+    const { filePath, ...publicImageInfo } = imageInfo; // eslint-disable-line no-unused-vars
     res.json({
       success: true,
-      image: imageInfo,
+      image: publicImageInfo,
     });
   }
 );
 
 /**
  * POST /api/v1/inspections/:id/process
- * Trigger OCR & evaluation for an established inspection session (PRD 9.1).
+ * Trigger (or retry) OCR & compliance evaluation for an existing inspection session.
+ * Never falls back silently to sample preset data when OCR fails.
  */
 router.post('/inspections/:id/process', async (req, res, next) => {
   try {
@@ -710,51 +836,59 @@ router.post('/inspections/:id/process', async (req, res, next) => {
       return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
     }
 
-    let textBlocks = [];
-    let quality = { blurScore: 160.0, isBlurry: false, glarePercentage: 2.0, isOverexposed: false };
+    if (!inspection.images || inspection.images.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No uploaded image is attached to this inspection. Upload an image before processing.',
+      });
+    }
 
-    // Process primary uploaded image if available
-    if (inspection.images.length > 0) {
-      const primaryImage = inspection.images[0];
-      try {
-        const ocrResult = await sendImageToOcrService(primaryImage.filePath, primaryImage.panelType);
-        if (ocrResult && Array.isArray(ocrResult.text_blocks)) {
-          textBlocks = ocrResult.text_blocks;
-          if (ocrResult.quality) {
-            quality = {
-              blurScore: ocrResult.quality.blur_score || 160.0,
-              isBlurry: Boolean(ocrResult.quality.is_blurry),
-              glarePercentage: ocrResult.quality.glare_percentage || 0,
-              isOverexposed: Boolean(ocrResult.quality.is_overexposed),
-            };
-          }
-        }
-      } catch (ocrErr) {
-        console.warn(`[OCR WARNING] FastAPI OCR service unavailable (${ocrErr.message}). Using preset sample fallback.`);
-        textBlocks = PRESETS[0].textBlocks;
-      }
-    } else {
-      textBlocks = PRESETS[0].textBlocks;
+    const primaryImage = inspection.images[0];
+    let parsedOcr;
+    try {
+      const ocrResult = await sendImageToOcrService(primaryImage.filePath, primaryImage.panelType);
+      parsedOcr = parseOcrPayload(ocrResult);
+    } catch (ocrErr) {
+      console.error(`[OCR ERROR] Inspection ${inspection.inspectionId} OCR failed:`, ocrErr.message);
+      inspection.status = 'OCR_FAILED';
+      inspection.overallStatus = 'OCR_FAILED';
+      inspection.ocrError = ocrErr.message;
+      inspection.textBlocks = [];
+      inspection.declarations = {};
+      inspection.evaluations = [];
+      saveInspectionRecord(req.params.id, inspection);
+
+      return res.status(502).json({
+        success: false,
+        status: 'OCR_FAILED',
+        error: `OCR processing failed: ${ocrErr.message}`,
+        inspection: sanitizeInspection(inspection),
+      });
     }
 
     const { declarations, evaluations, overallStatus } = runComplianceCheck({
-      textBlocks,
+      textBlocks: parsedOcr.textBlocks,
       pdpAreaSqCm: inspection.pdpAreaSqCm,
       ruleVersions: DEFAULT_RULES,
-      context: { minObservedFontHeightMm: 3.0 },
+      context: {},
     });
 
-    inspection.textBlocks = textBlocks;
-    inspection.quality = quality;
+    inspection.textBlocks = parsedOcr.textBlocks;
+    inspection.quality = parsedOcr.quality;
+    inspection.imageDimensions = parsedOcr.imageDimensions;
     inspection.declarations = declarations;
     inspection.evaluations = evaluations;
     inspection.overallStatus = overallStatus;
     inspection.status = 'COMPLETED';
-    inspectionsStore.set(req.params.id, inspection);
+    inspection.ocrError = null;
+    inspection.isMockOcr = parsedOcr.isMockOcr;
+    inspection.ocrEngine = parsedOcr.ocrEngine;
+    inspection.dataSource = parsedOcr.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR';
+    saveInspectionRecord(req.params.id, inspection);
 
     res.json({
       success: true,
-      inspection,
+      inspection: sanitizeInspection(inspection),
     });
   } catch (err) {
     next(err);
@@ -763,8 +897,8 @@ router.post('/inspections/:id/process', async (req, res, next) => {
 
 /**
  * POST /api/v1/inspections/process
- * Unified one-shot multipart upload or JSON payload processing.
- * Dispatches image to OCR, normalizes declarations, and evaluates compliance.
+ * Unified one-shot multipart upload (or explicit demo presetId / textBlocks) processing.
+ * Never falls back silently to sample data if OCR fails.
  */
 router.post(
   '/inspections/process',
@@ -773,68 +907,176 @@ router.post(
   async (req, res, next) => {
     try {
       const inspectionId = `insp-${crypto.randomUUID().slice(0, 8)}`;
-      const productName = req.body.productName || 'Unlabeled Commodity Sample';
-      const brandName = req.body.brandName || null;
-      const packageShape = req.body.packageShape || 'RECTANGULAR';
+      const productName = String(req.body.productName || 'Uploaded Commodity Label').trim().slice(0, 200) || 'Uploaded Commodity Label';
+      const brandName = req.body.brandName ? String(req.body.brandName).trim().slice(0, 100) : null;
+      const packageShape = String(req.body.packageShape || 'RECTANGULAR').toUpperCase();
+
+      if (!['RECTANGULAR', 'CYLINDRICAL'].includes(packageShape)) {
+        safeUnlink(req.file?.path);
+        return res.status(400).json({
+          success: false,
+          error: "Invalid packageShape. Must be 'RECTANGULAR' or 'CYLINDRICAL'.",
+        });
+      }
 
       let dimensions = { height_cm: 15, width_cm: 10, depth_cm: 5 };
-      if (req.body.dimensions) {
-        dimensions = typeof req.body.dimensions === 'string'
-          ? JSON.parse(req.body.dimensions)
-          : req.body.dimensions;
+      if (req.body.dimensions !== undefined) {
+        if (typeof req.body.dimensions === 'string') {
+          try {
+            dimensions = JSON.parse(req.body.dimensions);
+          } catch {
+            safeUnlink(req.file?.path);
+            return res.status(400).json({
+              success: false,
+              error: 'Invalid JSON in dimensions field.',
+            });
+          }
+        } else if (typeof req.body.dimensions === 'object' && req.body.dimensions !== null) {
+          dimensions = req.body.dimensions;
+        } else {
+          safeUnlink(req.file?.path);
+          return res.status(400).json({ success: false, error: 'dimensions must be a JSON object.' });
+        }
+      }
+
+      const dimErr = validateDimensionsForShape(packageShape, dimensions);
+      if (dimErr) {
+        safeUnlink(req.file?.path);
+        return res.status(400).json({ success: false, error: dimErr });
       }
 
       const pdpAreaSqCm = calculatePdpArea(packageShape, dimensions);
 
-      let textBlocks = [];
-      let quality = { blurScore: 150.0, isBlurry: false, glarePercentage: 2.0, isOverexposed: false };
-      let imageMetadata = {
-        inspectionId,
-        filename: req.file ? req.file.filename : 'simulated-sample.jpg',
-        sizeBytes: req.file ? req.file.size : 102400,
-        mimeType: req.file ? req.file.mimetype : 'image/jpeg',
-        sha256: req.file ? await sha256File(req.file.path) : crypto.randomBytes(32).toString('hex'),
-      };
-
       if (req.file) {
+        const sha256 = await sha256File(req.file.path);
+        const relativePath = await moveToInspectionDir(req.file.path, inspectionId, req.file.filename);
+        const storedPath = path.join(env.STORAGE_DIR, relativePath);
+
+        const imageMetadata = {
+          inspectionId,
+          filename: req.file.filename,
+          originalName: req.file.originalname,
+          sizeBytes: req.file.size,
+          mimeType: req.file.mimetype,
+          sha256,
+        };
+        const internalImageEntry = {
+          id: crypto.randomUUID(),
+          ...imageMetadata,
+          panelType: req.body.panelType || 'PDP',
+          filePath: storedPath,
+          uploadedAt: new Date().toISOString(),
+        };
+
+        let parsedOcr;
         try {
-          const ocrResult = await sendImageToOcrService(req.file.path, req.body.panelType || 'PDP');
-          if (ocrResult && Array.isArray(ocrResult.text_blocks)) {
-            textBlocks = ocrResult.text_blocks;
-            if (ocrResult.quality) {
-              quality = {
-                blurScore: ocrResult.quality.blur_score || 150.0,
-                isBlurry: Boolean(ocrResult.quality.is_blurry),
-                glarePercentage: ocrResult.quality.glare_percentage || 0,
-                isOverexposed: Boolean(ocrResult.quality.is_overexposed),
-              };
-            }
-          }
+          const ocrResult = await sendImageToOcrService(storedPath, req.body.panelType || 'PDP');
+          parsedOcr = parseOcrPayload(ocrResult);
         } catch (ocrErr) {
-          console.warn(`[OCR WARNING] FastAPI OCR service unavailable (${ocrErr.message}). Using preset sample fallback.`);
-          textBlocks = PRESETS[0].textBlocks;
-          quality = PRESETS[0].quality;
+          console.error(`[OCR ERROR] One-shot inspection ${inspectionId} OCR failed:`, ocrErr.message);
+          const failedRecord = {
+            success: false,
+            status: 'OCR_FAILED',
+            inspectionId,
+            productName,
+            brandName,
+            packageShape,
+            dimensions,
+            pdpAreaSqCm,
+            quality: null,
+            imageMetadata,
+            images: [internalImageEntry],
+            internalImagePath: storedPath,
+            textBlocks: [],
+            declarations: {},
+            evaluations: [],
+            overallStatus: 'OCR_FAILED',
+            ocrError: ocrErr.message,
+            isDemoMode: false,
+            isMockOcr: false,
+            dataSource: 'REAL_OCR',
+            createdAt: new Date().toISOString(),
+          };
+          saveInspectionRecord(inspectionId, failedRecord);
+
+          return res.status(502).json({
+            success: false,
+            status: 'OCR_FAILED',
+            error: `OCR processing failed: ${ocrErr.message}`,
+            ...sanitizeInspection(failedRecord),
+          });
         }
-      } else if (req.body.presetId) {
-        const preset = PRESETS.find((p) => p.id === req.body.presetId) || PRESETS[0];
+
+        const { declarations, evaluations, overallStatus } = runComplianceCheck({
+          textBlocks: parsedOcr.textBlocks,
+          pdpAreaSqCm,
+          ruleVersions: DEFAULT_RULES,
+          context: {},
+        });
+
+        const inspectionRecord = {
+          success: true,
+          status: 'COMPLETED',
+          inspectionId,
+          productName,
+          brandName,
+          packageShape,
+          dimensions,
+          pdpAreaSqCm,
+          quality: parsedOcr.quality,
+          imageMetadata,
+          imageDimensions: parsedOcr.imageDimensions,
+          images: [internalImageEntry],
+          internalImagePath: storedPath,
+          textBlocks: parsedOcr.textBlocks,
+          declarations,
+          evaluations,
+          overallStatus,
+          isDemoMode: false,
+          isMockOcr: parsedOcr.isMockOcr,
+          ocrEngine: parsedOcr.ocrEngine,
+          dataSource: parsedOcr.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR',
+          createdAt: new Date().toISOString(),
+        };
+
+        saveInspectionRecord(inspectionId, inspectionRecord);
+        return res.json(sanitizeInspection(inspectionRecord));
+      }
+
+      // Non-file requests: must explicitly provide presetId (demo mode) or textBlocks
+      let textBlocks = [];
+      let quality = null;
+      let isDemoMode = false;
+      let dataSource = 'TEXT_BLOCKS';
+
+      if (req.body.presetId) {
+        const preset = PRESETS.find((p) => p.id === req.body.presetId);
+        if (!preset) {
+          return res.status(404).json({ success: false, error: `Preset '${req.body.presetId}' not found.` });
+        }
         textBlocks = preset.textBlocks;
         quality = preset.quality;
-      } else if (req.body.textBlocks) {
+        isDemoMode = true;
+        dataSource = 'DEMO_PRESET';
+      } else if (Array.isArray(req.body.textBlocks)) {
         textBlocks = req.body.textBlocks;
       } else {
-        textBlocks = PRESETS[0].textBlocks;
-        quality = PRESETS[0].quality;
+        return res.status(400).json({
+          success: false,
+          error: 'No image file, presetId, or textBlocks provided.',
+        });
       }
 
       const { declarations, evaluations, overallStatus } = runComplianceCheck({
         textBlocks,
         pdpAreaSqCm,
         ruleVersions: DEFAULT_RULES,
-        context: { minObservedFontHeightMm: 3.0 },
+        context: {},
       });
 
       const inspectionRecord = {
         success: true,
+        status: 'COMPLETED',
         inspectionId,
         productName,
         brandName,
@@ -842,18 +1084,21 @@ router.post(
         dimensions,
         pdpAreaSqCm,
         quality,
-        imageMetadata,
+        imageMetadata: null,
         textBlocks,
         declarations,
         evaluations,
         overallStatus,
+        isDemoMode,
+        isMockOcr: false,
+        dataSource,
         createdAt: new Date().toISOString(),
       };
 
-      inspectionsStore.set(inspectionId, inspectionRecord);
-
-      res.json(inspectionRecord);
+      saveInspectionRecord(inspectionId, inspectionRecord);
+      return res.json(sanitizeInspection(inspectionRecord));
     } catch (error) {
+      safeUnlink(req.file?.path);
       next(error);
     }
   }
@@ -868,7 +1113,7 @@ router.get('/inspections/:id', (req, res) => {
   if (!record) {
     return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
   }
-  res.json({ success: true, inspection: record });
+  res.json({ success: true, inspection: sanitizeInspection(record) });
 });
 
 /**
@@ -882,42 +1127,59 @@ router.patch('/inspections/:id/declarations/:fieldName', (req, res) => {
   }
 
   const { fieldName } = req.params;
-  const { normalizedValue, overrideReason = 'Inspector Manual Correction', inspectorId = 'INSP-OFFICER' } = req.body;
-
-  if (!normalizedValue) {
-    return res.status(400).json({ success: false, error: 'normalizedValue is required.' });
+  if (!ALLOWED_DECLARATION_FIELDS.has(fieldName)) {
+    return res.status(400).json({
+      success: false,
+      error: `Invalid declaration field '${fieldName}'.`,
+    });
   }
 
-  const currentDecl = record.declarations[fieldName] || {
-    rawText: 'Manual Field Entry',
-    confidence: 1.0,
-    boundingBox: { x_min: 50, y_min: 50, x_max: 300, y_max: 90 },
-  };
-
-  record.declarations[fieldName] = {
-    ...currentDecl,
-    isUserOverridden: true,
-    overrideReason,
-    overriddenBy: inspectorId,
-    overriddenAt: new Date().toISOString(),
+  const {
     normalizedValue,
-  };
+    reset = false,
+    overrideReason = 'Inspector Manual Correction',
+    inspectorId = 'INSP-OFFICER',
+  } = req.body || {};
 
-  // Re-evaluate immediately
+  if (reset === true) {
+    delete record.declarations[fieldName];
+  } else {
+    if (!normalizedValue || typeof normalizedValue !== 'object' || Array.isArray(normalizedValue)) {
+      return res.status(400).json({ success: false, error: 'normalizedValue object is required.' });
+    }
+
+    const currentDecl = record.declarations[fieldName] || {
+      rawText: 'Manual Field Entry',
+      confidence: 1.0,
+      boundingBox: { x_min: 50, y_min: 50, x_max: 300, y_max: 90 },
+    };
+
+    record.declarations[fieldName] = {
+      ...currentDecl,
+      isUserOverridden: true,
+      overrideReason,
+      overriddenBy: inspectorId,
+      overriddenAt: new Date().toISOString(),
+      normalizedValue,
+    };
+  }
+
+  // Re-evaluate immediately using authoritative engine
   const { evaluations, overallStatus } = runComplianceCheck({
     declarations: record.declarations,
     pdpAreaSqCm: record.pdpAreaSqCm,
     ruleVersions: DEFAULT_RULES,
+    context: {},
   });
 
   record.evaluations = evaluations;
   record.overallStatus = overallStatus;
-  inspectionsStore.set(req.params.id, record);
+  saveInspectionRecord(req.params.id, record);
 
   res.json({
     success: true,
     fieldName,
-    declaration: record.declarations[fieldName],
+    declaration: record.declarations[fieldName] || null,
     evaluations,
     overallStatus,
   });
@@ -937,6 +1199,8 @@ router.get('/inspections/:id/report.pdf', (req, res, next) => {
       });
     }
 
+    const computedPdp = record.pdpAreaSqCm || calculatePdpArea(record.packageShape, record.dimensions);
+
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="compliance-memo-${req.params.id}.pdf"`);
 
@@ -946,11 +1210,14 @@ router.get('/inspections/:id/report.pdf', (req, res, next) => {
       brandName: record.brandName || '',
       packageShape: record.packageShape || 'RECTANGULAR',
       dimensions: record.dimensions || {},
-      pdpAreaSqCm: record.pdpAreaSqCm || 120,
+      pdpAreaSqCm: computedPdp,
       overallStatus: record.overallStatus || 'NEEDS_REVIEW',
       quality: record.quality || {},
       declarations: record.declarations || {},
       evaluations: record.evaluations || [],
+      imagePath: record.internalImagePath || null,
+      isDemoMode: Boolean(record.isDemoMode),
+      isMockOcr: Boolean(record.isMockOcr),
       inspectorName: req.query.inspector || 'Authorized Legal Metrology Inspector',
       officerDesignation: 'Legal Metrology Division, Department of Consumer Affairs',
     }, res);
@@ -962,12 +1229,17 @@ router.get('/inspections/:id/report.pdf', (req, res, next) => {
 /**
  * POST /api/v1/report/generate
  * Direct stateless PDF generation endpoint from live client inspection payload (FR-6.2).
- * Enables one-click instant PDF export directly from the HITL dashboard state.
  */
 router.post('/report/generate', validateBody(reportGenerateSchema), (req, res, next) => {
   try {
     const data = req.validatedBody;
     const inspectionId = data.inspectionId || `INSP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const packageShape = data.packageShape || 'RECTANGULAR';
+    const dimensions = data.dimensions || {};
+    const pdpAreaSqCm = data.pdpAreaSqCm || calculatePdpArea(packageShape, dimensions);
+
+    // If stored inspection exists, attach its verified disk image exhibit safely
+    const stored = data.inspectionId ? inspectionsStore.get(data.inspectionId) : null;
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="compliance-memo-${inspectionId}.pdf"`);
@@ -976,13 +1248,16 @@ router.post('/report/generate', validateBody(reportGenerateSchema), (req, res, n
       inspectionId,
       productName: data.productName,
       brandName: data.brandName || '',
-      packageShape: data.packageShape || 'RECTANGULAR',
-      dimensions: data.dimensions || {},
-      pdpAreaSqCm: data.pdpAreaSqCm || 120,
+      packageShape,
+      dimensions,
+      pdpAreaSqCm,
       overallStatus: data.overallStatus || 'NEEDS_REVIEW',
       quality: data.quality || {},
       declarations: data.declarations || {},
       evaluations: data.evaluations || [],
+      imagePath: stored?.internalImagePath || null,
+      isDemoMode: Boolean(data.isDemoMode),
+      isMockOcr: Boolean(data.isMockOcr),
       inspectorName: data.inspectorName || 'Authorized Legal Metrology Inspector',
       officerDesignation: data.officerDesignation || 'Legal Metrology Division, Central/State Cell',
     }, res);
@@ -994,18 +1269,17 @@ router.post('/report/generate', validateBody(reportGenerateSchema), (req, res, n
 /**
  * POST /api/v1/compliance/re-evaluate
  * Human-in-the-loop live re-evaluation endpoint.
- * Takes updated / overridden declarations and package dimensions,
- * immediately recalculates compliance verdicts without calling OCR.
+ * Authoritative compliance evaluation without calling OCR or fabricating font measurements.
  */
-router.post('/compliance/re-evaluate', (req, res, next) => {
+router.post('/compliance/re-evaluate', validateBody(reEvaluateSchema), (req, res, next) => {
   try {
     const {
       declarations = {},
       packageShape = 'RECTANGULAR',
       dimensions = {},
       pdpAreaSqCm: providedPdpArea,
-      context = { minObservedFontHeightMm: 3.0 },
-    } = req.body;
+      context = {},
+    } = req.validatedBody;
 
     const pdpAreaSqCm = providedPdpArea || calculatePdpArea(packageShape, dimensions);
 
@@ -1013,7 +1287,9 @@ router.post('/compliance/re-evaluate', (req, res, next) => {
       declarations,
       pdpAreaSqCm,
       ruleVersions: DEFAULT_RULES,
-      context,
+      context: {
+        minObservedFontHeightMm: context?.minObservedFontHeightMm ?? null,
+      },
     });
 
     res.json({

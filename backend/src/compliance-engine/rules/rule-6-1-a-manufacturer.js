@@ -4,17 +4,13 @@
  * Legal Basis: Rule 6(1)(a) of the Legal Metrology (Packaged Commodities)
  * Rules, 2011. Gazette: GSR 830(E), 3 September 2011.
  * Provisional: NO (verified)
- *
- * Checks:
- * 1. Manufacturer or packer name is declared.
- * 2. Complete postal address (including Indian postal PIN code or city/state) is present.
- * 3. OCR confidence meets the threshold.
  */
 
 import { RuleStatus, MIN_CONFIDENCE_THRESHOLD } from '../types.js';
 import { isConfident } from '../normalizer.js';
 
 export const RULE_CODE = 'RULE_6_1_A_MANUFACTURER';
+const PINCODE_FORMAT = /^[1-9][0-9]{5}$/;
 
 export function evaluate(declarations, ruleVersion) {
   if (ruleVersion.isProvisional) {
@@ -43,34 +39,47 @@ export function evaluate(declarations, ruleVersion) {
     return {
       status: RuleStatus.NEEDS_REVIEW,
       explanation:
-        `Manufacturer text was detected ("${mfg.rawText.slice(0, 80)}") but OCR confidence ` +
-        `(${(mfg.confidence * 100).toFixed(1)}%) is below the ${MIN_CONFIDENCE_THRESHOLD * 100}% threshold. ` +
+        `Manufacturer text was detected ("${(mfg.rawText || '').slice(0, 80)}") but OCR confidence ` +
+        `(${((mfg.confidence || 0) * 100).toFixed(1)}%) is below the ${MIN_CONFIDENCE_THRESHOLD * 100}% threshold. ` +
         'Manual inspection required.',
-      evidenceSnippet: mfg.rawText,
+      evidenceSnippet: mfg.rawText || null,
       metadata: { confidence: mfg.confidence, found: true },
     };
   }
 
   const { name, address, pincode } = mfg.normalizedValue || {};
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  const cleanAddress = typeof address === 'string' ? address.trim() : '';
+  const cleanPin = typeof pincode === 'string' ? pincode.replace(/\s/g, '') : '';
 
-  if (!pincode) {
+  if (!cleanName || !cleanAddress) {
+    return {
+      status: RuleStatus.NON_COMPLIANT,
+      explanation:
+        'Manufacturer/packer name or complete postal address is missing or blank. ' +
+        'Rule 6(1)(a) requires both entity name and complete postal address.',
+      evidenceSnippet: mfg.rawText || null,
+      metadata: { name: cleanName || null, address: cleanAddress || null, pincode: cleanPin || null },
+    };
+  }
+
+  if (!PINCODE_FORMAT.test(cleanPin)) {
     return {
       status: RuleStatus.NEEDS_REVIEW,
       explanation:
-        `Manufacturer declaration found ("${name || address}") but 6-digit postal PIN code is missing. ` +
-        'Rule 6(1)(a) requires a complete postal address to ensure traceability.',
-      evidenceSnippet: mfg.rawText,
-      metadata: { name, address, pincode: null },
+        `Manufacturer declaration found ("${cleanName}") but a valid 6-digit Indian postal PIN code is missing. ` +
+        'Rule 6(1)(a) requires a complete postal address for traceability.',
+      evidenceSnippet: mfg.rawText || null,
+      metadata: { name: cleanName, address: cleanAddress, pincode: cleanPin || null },
     };
   }
 
   return {
     status: RuleStatus.COMPLIANT,
     explanation:
-      `Complete manufacturer/packer declaration verified: "${name}", PIN Code: ${pincode}. ` +
+      `Complete manufacturer/packer declaration verified: "${cleanName}", PIN Code: ${cleanPin}. ` +
       'Satisfies Rule 6(1)(a).',
-    evidenceSnippet: mfg.rawText,
-    metadata: { name, address, pincode },
+    evidenceSnippet: mfg.rawText || null,
+    metadata: { name: cleanName, address: cleanAddress, pincode: cleanPin },
   };
 }
-

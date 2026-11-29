@@ -59,27 +59,27 @@ export function evaluate(declarations, ruleVersion) {
     };
   }
 
-  const { amount, inclTaxes } = mrp.normalizedValue;
+  const { amount, inclTaxes } = mrp.normalizedValue || {};
 
   if (!inclTaxes) {
     return {
       status: RuleStatus.NON_COMPLIANT,
       explanation:
-        `MRP was detected ("${mrp.rawText}") but the mandatory phrase ` +
+        `MRP was detected ("${mrp.rawText || ''}") but the mandatory phrase ` +
         '"inclusive of all taxes" or "incl. of all taxes" is absent. ' +
         'Rule 6(1)(e) requires the inclusive-of-all-taxes statement.',
-      evidenceSnippet: mrp.rawText,
-      metadata: { amount, inclTaxes: false },
+      evidenceSnippet: mrp.rawText || null,
+      metadata: { amount: amount ?? null, inclTaxes: false },
     };
   }
 
-  if (!amount || amount <= 0) {
+  if (typeof amount !== 'number' || Number.isNaN(amount) || amount <= 0) {
     return {
       status: RuleStatus.NON_COMPLIANT,
       explanation:
         'MRP amount is zero or could not be parsed as a positive number.',
-      evidenceSnippet: mrp.rawText,
-      metadata: { amount },
+      evidenceSnippet: mrp.rawText || null,
+      metadata: { amount: amount ?? null },
     };
   }
 

@@ -46,6 +46,8 @@ class ImageMetadata(BaseModel):
 class OcrResponse(BaseModel):
     success: bool
     processing_time_ms: int
+    engine: str = "paddleocr"
+    is_mock: bool = False
     image_metadata: ImageMetadata
     text_blocks: list[TextBlock]
     full_extracted_text: str

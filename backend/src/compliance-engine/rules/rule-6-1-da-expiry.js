@@ -28,7 +28,7 @@ export function evaluate(declarations, ruleVersion) {
       status: RuleStatus.NEEDS_REVIEW,
       explanation:
         'Expiry / Best Before declaration was not identified. ' +
-        'Rule 6(1)(da) applies to perishable commodities; verify whether this commodity category mandates an expiry date.',
+        'Rule 6(1)(da) applies to commodities that become unfit after a period; verify whether this commodity category mandates an expiry date.',
       evidenceSnippet: null,
       metadata: { found: false },
     };
@@ -38,20 +38,34 @@ export function evaluate(declarations, ruleVersion) {
     return {
       status: RuleStatus.NEEDS_REVIEW,
       explanation:
-        `Expiry text was detected ("${expiry.rawText}") but confidence ` +
-        `(${(expiry.confidence * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
-      evidenceSnippet: expiry.rawText,
+        `Expiry text was detected ("${expiry.rawText || ''}") but confidence ` +
+        `(${((expiry.confidence || 0) * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
+      evidenceSnippet: expiry.rawText || null,
       metadata: { confidence: expiry.confidence },
     };
   }
 
+  const nv = expiry.normalizedValue || {};
+  const formatted = String(nv.formatted || '').trim();
+  const hasStructuredDate = Boolean(nv.month && nv.year) || Boolean(nv.durationValue && nv.durationUnit);
+
+  if (!formatted && !hasStructuredDate) {
+    return {
+      status: RuleStatus.NEEDS_REVIEW,
+      explanation:
+        'Expiry / Best Before value is empty. Enter a valid best-before or expiry statement if applicable.',
+      evidenceSnippet: expiry.rawText || null,
+      metadata: { found: false },
+    };
+  }
+
+  const display = formatted || (nv.durationValue ? `${nv.durationValue} ${nv.durationUnit}` : `${nv.month}/${nv.year}`);
+
   return {
     status: RuleStatus.COMPLIANT,
     explanation:
-      `Expiry / Best Before declared as "${expiry.normalizedValue.formatted || expiry.rawText}". ` +
-      'Satisfies Rule 6(1)(da).',
-    evidenceSnippet: expiry.rawText,
-    metadata: { ...expiry.normalizedValue },
+      `Expiry / Best Before declared as "${display}". Satisfies Rule 6(1)(da).`,
+    evidenceSnippet: expiry.rawText || null,
+    metadata: { ...nv },
   };
 }
-

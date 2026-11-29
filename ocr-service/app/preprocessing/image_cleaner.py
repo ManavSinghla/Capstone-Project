@@ -55,21 +55,31 @@ def adaptive_threshold(image: np.ndarray) -> np.ndarray:
 
 def deskew(image: np.ndarray) -> np.ndarray:
     """
-    Detect and correct rotational skew (typically +/- 5 degrees).
-    Leaves the image unchanged if no clear skew is detected or skew is negligible.
+    Detect and correct small rotational skew (+/- 0.5 to +/- 15 degrees).
+    Uses Otsu-inverted foreground pixels (text/edges rather than bright white
+    background) in (x, y) order, and ignores extreme angles so normal photos
+    are never accidentally rotated by 90 degrees.
     """
     gray = to_grayscale(image)
-    coords = np.column_stack(np.where(gray > 0))
-    if len(coords) < 10:
+    # Invert with Otsu so dark text becomes foreground (255) and bright background is 0
+    _, thresh = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    ys, xs = np.where(thresh > 0)
+    if len(xs) < 20:
         return image
 
-    angle = cv2.minAreaRect(coords)[-1]
-    if angle < -45:
-        angle = -(90 + angle)
-    else:
-        angle = -angle
+    # minAreaRect expects (x, y) points
+    pts = np.column_stack((xs, ys)).astype(np.float32)
+    rect = cv2.minAreaRect(pts)
+    angle = rect[-1]
 
-    if abs(angle) < 0.5:  # Ignore sub-half-degree skew
+    # Normalize across OpenCV versions into [-45, 45]
+    if angle < -45:
+        angle = 90 + angle
+    elif angle > 45:
+        angle = angle - 90
+
+    # Only correct genuine slight skew (0.5° .. 15°); PaddleOCR angle_cls handles 90/180°
+    if abs(angle) < 0.5 or abs(angle) > 15.0:
         return image
 
     h, w = image.shape[:2]

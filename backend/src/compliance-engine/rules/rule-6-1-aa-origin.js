@@ -6,8 +6,10 @@
  * Provisional: NO (verified)
  *
  * Checks:
- * 1. Country of origin declaration is mandatory for imported goods.
- * 2. If present, country is recognized and confidence meets the threshold.
+ * 1. If Country of Origin is declared, verify confidence and non-empty country.
+ * 2. If manufacturer/packer indicates "imported by", Country of Origin is mandatory -> NON_COMPLIANT if missing.
+ * 3. If verified Indian domestic manufacturer (address/PIN) and not imported -> NOT_APPLICABLE.
+ * 4. If manufacturer/importer status is missing or unverified -> NEEDS_REVIEW (do not assume domestic).
  */
 
 import { RuleStatus, MIN_CONFIDENCE_THRESHOLD } from '../types.js';
@@ -28,48 +30,68 @@ export function evaluate(declarations, ruleVersion) {
   const origin = declarations['country_of_origin'];
   const mfg = declarations['manufacturer'];
 
-  // If origin is declared
   if (origin) {
     if (!isConfident(origin)) {
       return {
         status: RuleStatus.NEEDS_REVIEW,
         explanation:
-          `Country of origin was detected ("${origin.rawText}") but OCR confidence ` +
-          `(${(origin.confidence * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
-        evidenceSnippet: origin.rawText,
+          `Country of origin was detected ("${origin.rawText || ''}") but OCR confidence ` +
+          `(${((origin.confidence || 0) * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
+        evidenceSnippet: origin.rawText || null,
         metadata: { confidence: origin.confidence },
+      };
+    }
+
+    const country = String(origin.normalizedValue?.country || '').trim();
+    if (!country) {
+      return {
+        status: RuleStatus.NEEDS_REVIEW,
+        explanation: 'Country of origin field is blank. Please specify the country name.',
+        evidenceSnippet: origin.rawText || null,
+        metadata: { country: null },
       };
     }
 
     return {
       status: RuleStatus.COMPLIANT,
       explanation:
-        `Country of origin declared as "${origin.normalizedValue.country}". ` +
-        'Satisfies Rule 6(1)(aa).',
-      evidenceSnippet: origin.rawText,
-      metadata: { country: origin.normalizedValue.country },
+        `Country of origin declared as "${country}". Satisfies Rule 6(1)(aa).`,
+      evidenceSnippet: origin.rawText || null,
+      metadata: { country },
     };
   }
 
-  // If manufacturer has "imported by", origin declaration is strictly required
-  if (mfg && mfg.normalizedValue && mfg.normalizedValue.role === 'importer') {
+  const mfgVal = mfg?.normalizedValue || {};
+
+  // Importer declaration mandates Country of Origin
+  if (mfg && mfgVal.role === 'importer') {
     return {
       status: RuleStatus.NON_COMPLIANT,
       explanation:
         'Commodity has an importer declaration but no "Country of Origin" statement was found. ' +
         'Rule 6(1)(aa) mandates country of origin on all imported packages.',
-      evidenceSnippet: mfg.rawText,
+      evidenceSnippet: mfg.rawText || null,
       metadata: { isImported: true, originDeclared: false },
     };
   }
 
-  // For domestic goods where manufacturer is Indian, origin is implicitly domestic
+  // Verified domestic Indian manufacturer -> Rule 6(1)(aa) for imports is Not Applicable
+  if (mfg && isConfident(mfg) && (mfgVal.pincode || mfgVal.state)) {
+    return {
+      status: RuleStatus.NOT_APPLICABLE,
+      explanation:
+        'Domestic Indian manufacturer address verified; Rule 6(1)(aa) country-of-origin mandate applies to imported goods.',
+      evidenceSnippet: mfg.rawText || null,
+      metadata: { isDomestic: true },
+    };
+  }
+
+  // Without either origin or a verified Indian manufacturer address, do not assume domestic
   return {
-    status: RuleStatus.COMPLIANT,
+    status: RuleStatus.NEEDS_REVIEW,
     explanation:
-      'Product manufactured domestically by Indian entity; explicit country-of-origin is compliant.',
-    evidenceSnippet: mfg ? mfg.rawText : null,
-    metadata: { isDomestic: true },
+      'Country of origin was not detected and domestic origin cannot be confirmed because a verified Indian manufacturer address is missing.',
+    evidenceSnippet: mfg ? mfg.rawText || null : null,
+    metadata: { isDomestic: null, originDeclared: false },
   };
 }
-

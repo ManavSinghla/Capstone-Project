@@ -4,17 +4,13 @@
  * Legal Basis: Rule 6(1)(c) and Second Schedule of the Legal Metrology
  * (Packaged Commodities) Rules, 2011. Gazette: GSR 830(E), 3 September 2011.
  * Provisional: NO (verified)
- *
- * Checks:
- * 1. Net quantity declaration is present.
- * 2. Uses standard legal metric unit (g, kg, ml, l, cm, m, number/units).
- * 3. Magnitude is positive number.
  */
 
 import { RuleStatus, MIN_CONFIDENCE_THRESHOLD } from '../types.js';
 import { isConfident } from '../normalizer.js';
 
 export const RULE_CODE = 'RULE_6_1_C_NET_QUANTITY';
+const STANDARD_METRIC_UNITS = new Set(['g', 'kg', 'ml', 'l', 'm', 'cm', 'mm', 'number']);
 
 export function evaluate(declarations, ruleVersion) {
   if (ruleVersion.isProvisional) {
@@ -43,42 +39,45 @@ export function evaluate(declarations, ruleVersion) {
     return {
       status: RuleStatus.NEEDS_REVIEW,
       explanation:
-        `Net Quantity text detected ("${netQty.rawText}") but confidence ` +
-        `(${(netQty.confidence * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
-      evidenceSnippet: netQty.rawText,
+        `Net Quantity text detected ("${netQty.rawText || ''}") but confidence ` +
+        `(${((netQty.confidence || 0) * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
+      evidenceSnippet: netQty.rawText || null,
       metadata: { confidence: netQty.confidence },
     };
   }
 
-  const { magnitude, unit, isStandardUnit } = netQty.normalizedValue || {};
+  const { magnitude, unit } = netQty.normalizedValue || {};
+  const normUnit = String(unit || '').toLowerCase().trim();
+  const isStandard =
+    netQty.normalizedValue?.isStandardUnit !== undefined
+      ? Boolean(netQty.normalizedValue.isStandardUnit) && STANDARD_METRIC_UNITS.has(normUnit)
+      : STANDARD_METRIC_UNITS.has(normUnit);
 
-  if (!magnitude || magnitude <= 0) {
+  if (typeof magnitude !== 'number' || Number.isNaN(magnitude) || magnitude <= 0) {
     return {
       status: RuleStatus.NON_COMPLIANT,
       explanation: 'Net quantity magnitude is zero or could not be parsed as a positive number.',
-      evidenceSnippet: netQty.rawText,
-      metadata: { magnitude },
+      evidenceSnippet: netQty.rawText || null,
+      metadata: { magnitude: magnitude ?? null },
     };
   }
 
-  if (!isStandardUnit) {
+  if (!normUnit || !isStandard) {
     return {
       status: RuleStatus.NON_COMPLIANT,
       explanation:
-        `Net quantity unit "${unit}" does not conform to the standard metric units ` +
-        'prescribed under the Second Schedule of LM(PC) Rules 2011 (g, kg, ml, l, m, number).',
-      evidenceSnippet: netQty.rawText,
-      metadata: { unit, isStandardUnit: false },
+        `Net quantity unit "${unit || 'missing'}" does not conform to the standard metric units ` +
+        'prescribed under the Second Schedule of LM(PC) Rules 2011 (g, kg, ml, l, m, cm, mm, number).',
+      evidenceSnippet: netQty.rawText || null,
+      metadata: { unit: unit || null, isStandardUnit: false },
     };
   }
 
   return {
     status: RuleStatus.COMPLIANT,
     explanation:
-      `Net quantity declared as ${magnitude} ${unit} in compliant SI metric units. ` +
-      'Satisfies Rule 6(1)(c).',
-    evidenceSnippet: netQty.rawText,
-    metadata: { magnitude, unit },
+      `Net quantity declared as ${magnitude} ${normUnit} in compliant SI metric units. Satisfies Rule 6(1)(c).`,
+    evidenceSnippet: netQty.rawText || null,
+    metadata: { magnitude, unit: normUnit },
   };
 }
-

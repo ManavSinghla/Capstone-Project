@@ -3,7 +3,6 @@ import {
   Edit3,
   RotateCcw,
   Sparkles,
-  CheckCircle,
   AlertTriangle,
   DollarSign,
   Scale,
@@ -20,8 +19,35 @@ export default function HITLDeclarationEditor({
   onResetField,
   onFieldHover,
   selectedFieldKey,
+  isEvaluating = false,
 }) {
   const fields = [
+    {
+      key: 'generic_name',
+      label: 'Generic / Common Name of Commodity',
+      icon: Tag,
+      ruleCode: 'Rule 6(1)(b)',
+      renderEditor: (decl) => {
+        const val = decl.normalizedValue || {};
+        return (
+          <div className="mt-2">
+            <input
+              type="text"
+              aria-label="Generic or common name of commodity"
+              value={val.name || ''}
+              onChange={(e) =>
+                onFieldChange('generic_name', {
+                  ...val,
+                  name: e.target.value,
+                })
+              }
+              className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 focus:outline-none"
+              placeholder="e.g. Glucose Biscuits, Potato Chips"
+            />
+          </div>
+        );
+      },
+    },
     {
       key: 'mrp',
       label: 'Maximum Retail Price (MRP)',
@@ -31,29 +57,34 @@ export default function HITLDeclarationEditor({
         const val = decl.normalizedValue || {};
         return (
           <div className="space-y-2 mt-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-500 font-semibold">₹</span>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                value={val.amount ?? ''}
-                onChange={(e) =>
-                  onFieldChange('mrp', {
-                    ...val,
-                    amount: parseFloat(e.target.value) || 0,
-                  })
-                }
-                className="w-32 text-xs px-2 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                placeholder="Amount"
-              />
-              <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer ml-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-slate-500 font-semibold">₹</span>
+                <input
+                  type="number"
+                  aria-label="MRP amount in INR"
+                  step="0.5"
+                  min="0"
+                  value={val.amount ?? ''}
+                  onChange={(e) =>
+                    onFieldChange('mrp', {
+                      ...val,
+                      currency: 'INR',
+                      amount: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
+                    })
+                  }
+                  className="w-28 sm:w-32 text-xs px-2 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  placeholder="Amount"
+                />
+              </div>
+              <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(val.inclTaxes)}
                   onChange={(e) =>
                     onFieldChange('mrp', {
                       ...val,
+                      currency: 'INR',
                       inclTaxes: e.target.checked,
                     })
                   }
@@ -76,24 +107,29 @@ export default function HITLDeclarationEditor({
       renderEditor: (decl) => {
         const val = decl.normalizedValue || {};
         return (
-          <div className="flex items-center gap-2 mt-2">
-            <span className="text-xs text-slate-500 font-semibold">₹</span>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={val.amount ?? ''}
-              onChange={(e) =>
-                onFieldChange('unit_sale_price', {
-                  ...val,
-                  amount: parseFloat(e.target.value) || 0,
-                })
-              }
-              className="w-24 text-xs px-2 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
-              placeholder="0.00"
-            />
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-slate-500 font-semibold">₹</span>
+              <input
+                type="number"
+                aria-label="Unit sale price amount"
+                step="0.01"
+                min="0"
+                value={val.amount ?? ''}
+                onChange={(e) =>
+                  onFieldChange('unit_sale_price', {
+                    ...val,
+                    baseUnit: val.baseUnit || 'g',
+                    amount: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
+                  })
+                }
+                className="w-24 text-xs px-2 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                placeholder="0.00"
+              />
+            </div>
             <span className="text-xs text-slate-500">per</span>
             <select
+              aria-label="Unit sale price base unit"
               value={val.baseUnit || 'g'}
               onChange={(e) =>
                 onFieldChange('unit_sale_price', {
@@ -107,6 +143,8 @@ export default function HITLDeclarationEditor({
               <option value="kg">1 kg (kilogram)</option>
               <option value="ml">1 ml (millilitre)</option>
               <option value="l">1 L (litre)</option>
+              <option value="cm">1 cm (centimetre)</option>
+              <option value="m">1 m (metre)</option>
               <option value="number">1 number (unit)</option>
             </select>
           </div>
@@ -121,22 +159,26 @@ export default function HITLDeclarationEditor({
       renderEditor: (decl) => {
         const val = decl.normalizedValue || {};
         return (
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <input
               type="number"
+              aria-label="Net quantity magnitude"
               step="0.1"
               min="0"
               value={val.magnitude ?? ''}
               onChange={(e) =>
                 onFieldChange('net_quantity', {
                   ...val,
-                  magnitude: parseFloat(e.target.value) || 0,
+                  unit: val.unit || 'g',
+                  isStandardUnit: true,
+                  magnitude: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0,
                 })
               }
               className="w-24 text-xs px-2 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
               placeholder="Quantity"
             />
             <select
+              aria-label="Net quantity unit"
               value={val.unit || 'g'}
               onChange={(e) =>
                 onFieldChange('net_quantity', {
@@ -151,6 +193,8 @@ export default function HITLDeclarationEditor({
               <option value="kg">kg (kilograms)</option>
               <option value="ml">ml (millilitres)</option>
               <option value="l">L (litres)</option>
+              <option value="cm">cm (centimetres)</option>
+              <option value="m">m (metres)</option>
               <option value="number">number / count</option>
             </select>
           </div>
@@ -165,19 +209,20 @@ export default function HITLDeclarationEditor({
       renderEditor: (decl) => {
         const val = decl.normalizedValue || {};
         return (
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <span className="text-xs text-slate-500">Month:</span>
             <input
               type="number"
+              aria-label="Manufacturing month"
               min="1"
               max="12"
               value={val.month ?? ''}
               onChange={(e) => {
-                const m = parseInt(e.target.value, 10) || 1;
+                const m = e.target.value === '' ? null : parseInt(e.target.value, 10);
                 onFieldChange('mfg_date', {
                   ...val,
                   month: m,
-                  formatted: `${String(m).padStart(2, '0')}/${val.year || 2026}`,
+                  formatted: m && val.year ? `${String(m).padStart(2, '0')}/${val.year}` : '',
                 });
               }}
               className="w-16 text-xs px-2 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -186,15 +231,16 @@ export default function HITLDeclarationEditor({
             <span className="text-xs text-slate-500">Year:</span>
             <input
               type="number"
-              min="2020"
+              aria-label="Manufacturing year"
+              min="2015"
               max="2035"
               value={val.year ?? ''}
               onChange={(e) => {
-                const y = parseInt(e.target.value, 10) || 2026;
+                const y = e.target.value === '' ? null : parseInt(e.target.value, 10);
                 onFieldChange('mfg_date', {
                   ...val,
                   year: y,
-                  formatted: `${String(val.month || 1).padStart(2, '0')}/${y}`,
+                  formatted: val.month && y ? `${String(val.month).padStart(2, '0')}/${y}` : '',
                 });
               }}
               className="w-20 text-xs px-2 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
@@ -215,6 +261,7 @@ export default function HITLDeclarationEditor({
           <div className="mt-2">
             <input
               type="text"
+              aria-label="Expiry date or best before statement"
               value={val.formatted || ''}
               onChange={(e) =>
                 onFieldChange('expiry_date', {
@@ -223,7 +270,7 @@ export default function HITLDeclarationEditor({
                 })
               }
               className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md font-mono focus:ring-1 focus:ring-blue-500 focus:outline-none"
-              placeholder="e.g. Best Before 6 Months from Mfg, or 10/2026"
+              placeholder="e.g. Best Before 6 Months from Mfg, or 10/2027"
             />
           </div>
         );
@@ -231,34 +278,57 @@ export default function HITLDeclarationEditor({
     },
     {
       key: 'manufacturer',
-      label: 'Manufacturer / Packer Name & Postal Address',
+      label: 'Manufacturer / Packer / Importer Name & Address',
       icon: Building,
       ruleCode: 'Rule 6(1)(a)',
       renderEditor: (decl) => {
         const val = decl.normalizedValue || {};
         return (
           <div className="space-y-2 mt-2">
-            <div>
-              <span className="block text-[10px] text-slate-500 mb-0.5">
-                Entity / Company Name:
-              </span>
-              <input
-                type="text"
-                value={val.name || ''}
-                onChange={(e) =>
-                  onFieldChange('manufacturer', {
-                    ...val,
-                    name: e.target.value,
-                  })
-                }
-                className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                placeholder="e.g. Parle Products Pvt Ltd"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="sm:col-span-2">
+                <label className="block text-[10px] text-slate-500 mb-0.5">
+                  Entity / Company Name:
+                </label>
+                <input
+                  type="text"
+                  value={val.name || ''}
+                  onChange={(e) =>
+                    onFieldChange('manufacturer', {
+                      ...val,
+                      name: e.target.value,
+                    })
+                  }
+                  className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                  placeholder="e.g. Parle Products Pvt Ltd"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-500 mb-0.5">
+                  Declared Role:
+                </label>
+                <select
+                  aria-label="Manufacturer or importer role"
+                  value={val.role || 'manufacturer'}
+                  onChange={(e) =>
+                    onFieldChange('manufacturer', {
+                      ...val,
+                      role: e.target.value,
+                    })
+                  }
+                  className="w-full text-xs px-2 py-1.5 border border-slate-200 rounded-md bg-white focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                >
+                  <option value="manufacturer">Manufacturer</option>
+                  <option value="packer">Packer</option>
+                  <option value="marketer">Marketer</option>
+                  <option value="importer">Importer</option>
+                </select>
+              </div>
             </div>
             <div>
-              <span className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-slate-500 mb-0.5">
                 Complete Postal Address:
-              </span>
+              </label>
               <textarea
                 rows="2"
                 value={val.address || ''}
@@ -269,27 +339,28 @@ export default function HITLDeclarationEditor({
                   })
                 }
                 className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 focus:outline-none"
-                placeholder="Factory address, street, city..."
+                placeholder="Factory / importer address, street, city..."
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] text-slate-600 font-medium">
                 PIN Code (Mandatory):
               </span>
               <input
                 type="text"
+                aria-label="6-digit Indian PIN code"
                 maxLength="6"
                 value={val.pincode || ''}
                 onChange={(e) => {
-                  const p = e.target.value.trim();
+                  const p = e.target.value.replace(/\D/g, '').slice(0, 6);
                   onFieldChange('manufacturer', {
                     ...val,
                     pincode: p,
-                    hasPincode: Boolean(p.length === 6),
+                    hasPincode: /^[1-9][0-9]{5}$/.test(p),
                   });
                 }}
                 className={`w-24 text-xs px-2 py-1 border rounded-md font-mono ${
-                  val.pincode && val.pincode.length === 6
+                  /^[1-9][0-9]{5}$/.test(val.pincode || '')
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
                     : 'border-amber-300 bg-amber-50 text-amber-800'
                 }`}
@@ -308,9 +379,10 @@ export default function HITLDeclarationEditor({
       renderEditor: (decl) => {
         const val = decl.normalizedValue || {};
         return (
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <input
               type="text"
+              aria-label="Country of origin"
               value={val.country || ''}
               onChange={(e) =>
                 onFieldChange('country_of_origin', {
@@ -345,11 +417,11 @@ export default function HITLDeclarationEditor({
       renderEditor: (decl) => {
         const val = decl.normalizedValue || {};
         return (
-          <div className="grid grid-cols-2 gap-2 mt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
             <div>
-              <span className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-slate-500 mb-0.5">
                 Helpline / Mobile:
-              </span>
+              </label>
               <input
                 type="text"
                 value={val.phone || ''}
@@ -364,9 +436,9 @@ export default function HITLDeclarationEditor({
               />
             </div>
             <div>
-              <span className="block text-[10px] text-slate-500 mb-0.5">
+              <label className="block text-[10px] text-slate-500 mb-0.5">
                 Support Email:
-              </span>
+              </label>
               <input
                 type="email"
                 value={val.email || ''}
@@ -387,25 +459,31 @@ export default function HITLDeclarationEditor({
   ];
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex flex-col h-full overflow-hidden">
+    <div className="bg-white rounded-xl border border-slate-200 shadow-xs flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-        <div>
+      <div className="px-4 sm:px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-            <Edit3 className="w-4 h-4 text-blue-600" />
+            <Edit3 className="w-4 h-4 text-blue-600 shrink-0" />
             2. Human-In-The-Loop (HITL) Verification
           </h2>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Review OCR extractions, correct errors, and observe instant re-evaluation
+            Edit extracted fields or enter declarations manually — re-evaluated by backend
           </p>
         </div>
-        <span className="text-[10px] font-semibold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full border border-blue-200">
-          Live Sync Active
+        <span
+          className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border shrink-0 ${
+            isEvaluating
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : 'bg-blue-100 text-blue-800 border-blue-200'
+          }`}
+        >
+          {isEvaluating ? 'Re-evaluating...' : 'Backend Sync Ready'}
         </span>
       </div>
 
       {/* Field Cards List */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3 divide-y divide-slate-100">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 divide-y divide-slate-100 max-h-[540px]">
         {fields.map(({ key, label, icon: Icon, ruleCode, renderEditor }) => {
           const decl = declarations[key] || {
             rawText: '',
@@ -428,13 +506,13 @@ export default function HITLDeclarationEditor({
               }`}
             >
               {/* Field Header */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded bg-slate-100 text-slate-600 flex items-center justify-center">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-6 h-6 shrink-0 rounded bg-slate-100 text-slate-600 flex items-center justify-center">
                     <Icon className="w-3.5 h-3.5" />
                   </div>
-                  <div>
-                    <span className="text-xs font-bold text-slate-800 block">
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-slate-800 block leading-snug">
                       {label}
                     </span>
                     <span className="text-[10px] font-medium text-slate-400">
@@ -444,7 +522,7 @@ export default function HITLDeclarationEditor({
                 </div>
 
                 {/* Badges & Actions */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {isOverridden ? (
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-300">
                       <Edit3 className="w-2.5 h-2.5" />
@@ -459,7 +537,7 @@ export default function HITLDeclarationEditor({
                       }`}
                     >
                       <Sparkles className="w-2.5 h-2.5" />
-                      {(decl.confidence * 100).toFixed(0)}% AI
+                      {(decl.confidence * 100).toFixed(0)}% OCR
                     </span>
                   ) : (
                     <span className="text-[10px] text-slate-400 font-medium">
@@ -470,11 +548,12 @@ export default function HITLDeclarationEditor({
                   {isOverridden && (
                     <button
                       type="button"
+                      aria-label={`Reset ${label} to original extracted value`}
                       onClick={() => onResetField && onResetField(key)}
-                      className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200"
-                      title="Reset to Original AI Detection"
+                      className="min-w-[28px] min-h-[28px] p-1 rounded text-slate-500 hover:text-slate-700 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+                      title="Reset to Original OCR Detection"
                     >
-                      <RotateCcw className="w-3 h-3" />
+                      <RotateCcw className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
@@ -482,12 +561,12 @@ export default function HITLDeclarationEditor({
 
               {/* Raw OCR Snippet preview */}
               {decl.rawText && (
-                <div className="mt-1.5 px-2 py-1 bg-slate-50 rounded text-[11px] font-mono text-slate-600 border border-slate-150 flex items-center justify-between">
-                  <span className="truncate max-w-[340px]">
+                <div className="mt-1.5 px-2 py-1 bg-slate-50 rounded text-[11px] font-mono text-slate-600 border border-slate-200/80 flex items-center justify-between gap-2">
+                  <span className="truncate min-w-0 flex-1">
                     OCR: "{decl.rawText}"
                   </span>
                   {isLowConfidence && (
-                    <span className="text-[10px] font-bold text-amber-600 flex items-center gap-1">
+                    <span className="text-[10px] font-bold text-amber-600 flex items-center gap-1 shrink-0">
                       <AlertTriangle className="w-3 h-3" /> Needs Review
                     </span>
                   )}

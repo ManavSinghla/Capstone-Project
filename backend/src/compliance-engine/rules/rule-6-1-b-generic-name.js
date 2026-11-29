@@ -38,20 +38,28 @@ export function evaluate(declarations, ruleVersion) {
     return {
       status: RuleStatus.NEEDS_REVIEW,
       explanation:
-        `Generic name detected ("${genericName.rawText}") but confidence ` +
-        `(${(genericName.confidence * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
-      evidenceSnippet: genericName.rawText,
+        `Generic name detected ("${genericName.rawText || ''}") but confidence ` +
+        `(${((genericName.confidence || 0) * 100).toFixed(1)}%) is below ${MIN_CONFIDENCE_THRESHOLD * 100}%.`,
+      evidenceSnippet: genericName.rawText || null,
       metadata: { confidence: genericName.confidence },
+    };
+  }
+
+  const name = String(genericName.normalizedValue?.name || '').trim();
+  if (!name) {
+    return {
+      status: RuleStatus.NON_COMPLIANT,
+      explanation: 'Generic / common name is empty. Rule 6(1)(b) requires a valid commodity name.',
+      evidenceSnippet: genericName.rawText || null,
+      metadata: { genericName: null },
     };
   }
 
   return {
     status: RuleStatus.COMPLIANT,
     explanation:
-      `Generic name declared as "${genericName.normalizedValue.name}". ` +
-      'Satisfies Rule 6(1)(b).',
-    evidenceSnippet: genericName.rawText,
-    metadata: { genericName: genericName.normalizedValue.name },
+      `Generic name declared as "${name}". Satisfies Rule 6(1)(b).`,
+    evidenceSnippet: genericName.rawText || null,
+    metadata: { genericName: name },
   };
 }
-

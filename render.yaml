@@ -9,6 +9,8 @@ services:
     envVars:
       - key: OCR_USE_GPU
         value: "false"
+      - key: OCR_ENGINE
+        value: "paddle"
 
   # Node.js Express Backend
   - type: web

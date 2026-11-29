@@ -118,3 +118,16 @@ def test_preprocess_pipeline():
     out_bin = preprocess(img, binarize=True)
     assert set(np.unique(out_bin)).issubset({0, 255})
 
+
+def test_deskew_preserves_horizontal_wide_label_without_90deg_rotation():
+    """Regression test: wide white-background labels must not be rotated 90 degrees."""
+    img = np.full((200, 500, 3), 255, dtype=np.uint8)
+    cv2.putText(img, "MRP Rs. 50.00 (Incl. of all taxes)", (20, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 2)
+    out = deskew(img)
+    assert out.shape == img.shape
+    # Horizontal band around y=100 must still contain dark text pixels across x=[20..450]
+    row_min = out[80:120, 20:450].min()
+    assert row_min < 50
+    # Top/bottom bands must remain white (text wasn't rotated vertically)
+    assert out[10:40, 200:300].min() > 200
+

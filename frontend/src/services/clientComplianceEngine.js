@@ -361,19 +361,26 @@ export const PRESETS = [
 ];
 
 export function calculateClientPdpArea(shape, dimensions = {}) {
+  if (!dimensions || typeof dimensions !== 'object') return null;
   const s = String(shape || 'RECTANGULAR').toUpperCase();
+  const h = Number(dimensions.height_cm || 0);
+  if (!Number.isFinite(h) || h <= 0) return null;
+
   if (s === 'CYLINDRICAL') {
-    const h = parseFloat(dimensions.height_cm || 0);
-    const c = parseFloat(dimensions.circumference_cm || 0);
-    if (h > 0 && c > 0) return parseFloat((0.4 * h * c).toFixed(2));
+    const c = Number(dimensions.circumference_cm || 0);
+    if (Number.isFinite(c) && c > 0) return parseFloat((0.4 * h * c).toFixed(2));
+    const d = Number(dimensions.diameter_cm || 0);
+    if (Number.isFinite(d) && d > 0) return parseFloat((0.4 * h * Math.PI * d).toFixed(2));
+    return null;
   }
-  const h = parseFloat(dimensions.height_cm || 0);
-  const w = parseFloat(dimensions.width_cm || 0);
-  if (h > 0 && w > 0) return parseFloat((h * w).toFixed(2));
-  return 120.0;
+
+  const w = Number(dimensions.width_cm || 0);
+  if (Number.isFinite(w) && w > 0) return parseFloat((h * w).toFixed(2));
+  return null;
 }
 
 export function requiredMinFontHeightMm(pdpAreaSqCm) {
+  if (!pdpAreaSqCm || pdpAreaSqCm <= 0) return null;
   if (pdpAreaSqCm <= 50) return 1.0;
   if (pdpAreaSqCm <= 100) return 1.5;
   if (pdpAreaSqCm <= 500) return 2.5;
@@ -381,237 +388,4 @@ export function requiredMinFontHeightMm(pdpAreaSqCm) {
   return 6.0;
 }
 
-/**
- * Client-side compliance evaluation fallback.
- */
-export function evaluateDeclarationsClient(declarations = {}, pdpAreaSqCm = 120, minObservedFontMm = 3.0) {
-  const evaluations = [];
-
-  // 1. MRP
-  const mrp = declarations.mrp;
-  if (!mrp) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_E_MRP',
-      title: 'Maximum Retail Price (MRP) inclusive of all taxes',
-      legalCitation: 'Rule 6(1)(e) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NON_COMPLIANT',
-      explanation: 'No MRP declaration was detected on the packaging label.',
-      evidenceSnippet: null,
-    });
-  } else if (!mrp.isUserOverridden && mrp.confidence < 0.8) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_E_MRP',
-      title: 'Maximum Retail Price (MRP) inclusive of all taxes',
-      legalCitation: 'Rule 6(1)(e) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NEEDS_REVIEW',
-      explanation: `MRP text detected with low confidence (${(mrp.confidence * 100).toFixed(0)}%). Please inspect and confirm.`,
-      evidenceSnippet: mrp.rawText,
-    });
-  } else if (!mrp.normalizedValue?.inclTaxes) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_E_MRP',
-      title: 'Maximum Retail Price (MRP) inclusive of all taxes',
-      legalCitation: 'Rule 6(1)(e) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NON_COMPLIANT',
-      explanation: 'Mandatory phrase "inclusive of all taxes" is absent from the MRP declaration.',
-      evidenceSnippet: mrp.rawText,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_E_MRP',
-      title: 'Maximum Retail Price (MRP) inclusive of all taxes',
-      legalCitation: 'Rule 6(1)(e) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'COMPLIANT',
-      explanation: `Declared MRP of ₹${mrp.normalizedValue.amount?.toFixed(2)} inclusive of all taxes complies with Rule 6(1)(e).`,
-      evidenceSnippet: mrp.rawText,
-    });
-  }
-
-  // 2. USP
-  const usp = declarations.unit_sale_price;
-  const netQty = declarations.net_quantity;
-  if (!usp) {
-    evaluations.push({
-      ruleCode: 'RULE_6_11_USP',
-      title: 'Unit Sale Price (USP) per standard base unit',
-      legalCitation: 'Rule 6(11) LM(PC) Rules 2011 · GSR 779(E)',
-      status: 'NEEDS_REVIEW',
-      explanation: 'No Unit Sale Price declaration detected. Required for packaged goods under 2021 amendments.',
-      evidenceSnippet: null,
-    });
-  } else if (!usp.isUserOverridden && usp.confidence < 0.8) {
-    evaluations.push({
-      ruleCode: 'RULE_6_11_USP',
-      title: 'Unit Sale Price (USP) per standard base unit',
-      legalCitation: 'Rule 6(11) LM(PC) Rules 2011 · GSR 779(E)',
-      status: 'NEEDS_REVIEW',
-      explanation: `USP text detected with low confidence (${(usp.confidence * 100).toFixed(0)}%).`,
-      evidenceSnippet: usp.rawText,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_6_11_USP',
-      title: 'Unit Sale Price (USP) per standard base unit',
-      legalCitation: 'Rule 6(11) LM(PC) Rules 2011 · GSR 779(E)',
-      status: 'COMPLIANT',
-      explanation: `Unit Sale Price declared as ₹${usp.normalizedValue?.amount} per ${usp.normalizedValue?.baseUnit}.`,
-      evidenceSnippet: usp.rawText,
-    });
-  }
-
-  // 3. Font Size (Rule 7)
-  const requiredFontMm = requiredMinFontHeightMm(pdpAreaSqCm);
-  if (minObservedFontMm >= requiredFontMm) {
-    evaluations.push({
-      ruleCode: 'RULE_7_FONT_SIZE',
-      title: 'Minimum numeral and letter font height based on PDP area',
-      legalCitation: 'Rule 7, Table-I LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'COMPLIANT',
-      explanation: `Observed font height (${minObservedFontMm.toFixed(1)}mm) meets minimum required ${requiredFontMm.toFixed(1)}mm for ${pdpAreaSqCm}cm² PDP.`,
-      evidenceSnippet: `PDP Area: ${pdpAreaSqCm} cm² · Observed: ${minObservedFontMm}mm`,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_7_FONT_SIZE',
-      title: 'Minimum numeral and letter font height based on PDP area',
-      legalCitation: 'Rule 7, Table-I LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NON_COMPLIANT',
-      explanation: `Observed font height (${minObservedFontMm.toFixed(1)}mm) is below required ${requiredFontMm.toFixed(1)}mm for ${pdpAreaSqCm}cm² PDP.`,
-      evidenceSnippet: `PDP Area: ${pdpAreaSqCm} cm² · Required: ${requiredFontMm}mm`,
-    });
-  }
-
-  // 4. Manufacturer
-  const mfg = declarations.manufacturer;
-  if (!mfg) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_A_MANUFACTURER',
-      title: 'Name and complete address of manufacturer or packer',
-      legalCitation: 'Rule 6(1)(a) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NON_COMPLIANT',
-      explanation: 'Missing manufacturer or packer declaration on package.',
-      evidenceSnippet: null,
-    });
-  } else if (!mfg.normalizedValue?.pincode) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_A_MANUFACTURER',
-      title: 'Name and complete address of manufacturer or packer',
-      legalCitation: 'Rule 6(1)(a) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NEEDS_REVIEW',
-      explanation: 'Manufacturer declaration found but 6-digit postal PIN code is missing.',
-      evidenceSnippet: mfg.rawText,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_A_MANUFACTURER',
-      title: 'Name and complete address of manufacturer or packer',
-      legalCitation: 'Rule 6(1)(a) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'COMPLIANT',
-      explanation: `Complete postal address verified with PIN code ${mfg.normalizedValue.pincode}.`,
-      evidenceSnippet: mfg.rawText,
-    });
-  }
-
-  // 5. Country of Origin
-  const origin = declarations.country_of_origin;
-  if (origin) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_AA_ORIGIN',
-      title: 'Country of origin for imported goods',
-      legalCitation: 'Rule 6(1)(aa) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'COMPLIANT',
-      explanation: `Country of origin verified: "${origin.normalizedValue?.country}".`,
-      evidenceSnippet: origin.rawText,
-    });
-  } else if (mfg?.normalizedValue?.role === 'importer') {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_AA_ORIGIN',
-      title: 'Country of origin for imported goods',
-      legalCitation: 'Rule 6(1)(aa) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NON_COMPLIANT',
-      explanation: 'Package has an importer declaration but country of origin is missing.',
-      evidenceSnippet: mfg.rawText,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_AA_ORIGIN',
-      title: 'Country of origin for imported goods',
-      legalCitation: 'Rule 6(1)(aa) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'COMPLIANT',
-      explanation: 'Domestic product with verified manufacturer address.',
-      evidenceSnippet: null,
-    });
-  }
-
-  // 6. Net Quantity
-  if (!netQty) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_C_NET_QUANTITY',
-      title: 'Net quantity in standard metric units',
-      legalCitation: 'Rule 6(1)(c) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NON_COMPLIANT',
-      explanation: 'Net quantity declaration missing from package.',
-      evidenceSnippet: null,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_C_NET_QUANTITY',
-      title: 'Net quantity in standard metric units',
-      legalCitation: 'Rule 6(1)(c) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'COMPLIANT',
-      explanation: `Declared net quantity of ${netQty.normalizedValue?.magnitude} ${netQty.normalizedValue?.unit} complies with metric standards.`,
-      evidenceSnippet: netQty.rawText,
-    });
-  }
-
-  // 7. Manufacturing Date
-  const mfgDate = declarations.mfg_date;
-  if (!mfgDate) {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_D_MFG_DATE',
-      title: 'Month and year of manufacture or packing',
-      legalCitation: 'Rule 6(1)(d) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'NON_COMPLIANT',
-      explanation: 'Month and year of manufacture/packing is missing.',
-      evidenceSnippet: null,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_6_1_D_MFG_DATE',
-      title: 'Month and year of manufacture or packing',
-      legalCitation: 'Rule 6(1)(d) LM(PC) Rules 2011 · GSR 830(E)',
-      status: 'COMPLIANT',
-      explanation: `Manufacturing date declared as ${mfgDate.normalizedValue?.formatted || mfgDate.rawText}.`,
-      evidenceSnippet: mfgDate.rawText,
-    });
-  }
-
-  // 8. Consumer Care
-  const care = declarations.customer_care;
-  if (!care) {
-    evaluations.push({
-      ruleCode: 'RULE_6_2_CUSTOMER_CARE',
-      title: 'Customer care details for grievance redressal',
-      legalCitation: 'Rule 6(2) LM(PC) Rules 2011 · GSR 779(E)',
-      status: 'NON_COMPLIANT',
-      explanation: 'No consumer care phone number or email address found.',
-      evidenceSnippet: null,
-    });
-  } else {
-    evaluations.push({
-      ruleCode: 'RULE_6_2_CUSTOMER_CARE',
-      title: 'Customer care details for grievance redressal',
-      legalCitation: 'Rule 6(2) LM(PC) Rules 2011 · GSR 779(E)',
-      status: 'COMPLIANT',
-      explanation: `Consumer grievance contact verified (${care.normalizedValue?.phone || ''} ${care.normalizedValue?.email || ''}).`,
-      evidenceSnippet: care.rawText,
-    });
-  }
-
-  let overallStatus = 'COMPLIANT';
-  if (evaluations.some((e) => e.status === 'NON_COMPLIANT')) overallStatus = 'NON_COMPLIANT';
-  else if (evaluations.some((e) => e.status === 'NEEDS_REVIEW')) overallStatus = 'NEEDS_REVIEW';
-
-  return { evaluations, overallStatus };
-}
 

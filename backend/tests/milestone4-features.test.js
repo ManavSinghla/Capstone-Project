@@ -169,7 +169,7 @@ describe('Milestone 4 — Evaluation Dataset & Preset Verification', () => {
     assert.ok(PRESETS.length >= 5, `Expected >= 5 presets, got ${PRESETS.length}`);
   });
 
-  test('preset-compliant-biscuit evaluates to COMPLIANT', () => {
+  test('preset-compliant-biscuit passes all non-provisional Rule 6 checks; USP is provisional NEEDS_REVIEW and Rule 7 requires measurement', () => {
     const preset = PRESETS.find((p) => p.id === 'preset-compliant-biscuit');
     assert.ok(preset, 'preset-compliant-biscuit must exist');
     const pdpArea = calculatePdpArea(preset.packageShape, preset.dimensions);
@@ -177,9 +177,18 @@ describe('Milestone 4 — Evaluation Dataset & Preset Verification', () => {
       textBlocks: preset.textBlocks,
       pdpAreaSqCm: pdpArea,
       ruleVersions: DEFAULT_RULES,
-      context: { minObservedFontHeightMm: 3.0 },
+      context: {},
     });
-    assert.strictEqual(result.overallStatus, 'COMPLIANT');
+    // Without calibrated font measurement & with provisional USP, overall must NOT fabricate COMPLIANT
+    assert.strictEqual(result.overallStatus, 'NEEDS_REVIEW');
+    const mrpEval = result.evaluations.find((e) => e.ruleCode === 'RULE_6_1_E_MRP');
+    const fontEval = result.evaluations.find((e) => e.ruleCode === 'RULE_7_FONT_SIZE');
+    const uspEval = result.evaluations.find((e) => e.ruleCode === 'RULE_6_11_USP');
+    assert.strictEqual(mrpEval?.status, 'COMPLIANT');
+    assert.strictEqual(fontEval?.status, 'NEEDS_REVIEW');
+    assert.strictEqual(fontEval?.metadata?.requiredMm, 2.5);
+    assert.strictEqual(fontEval?.metadata?.observedMm, null);
+    assert.strictEqual(uspEval?.status, 'NEEDS_REVIEW');
   });
 
   test('preset-deceptive-mrp evaluates to NON_COMPLIANT due to missing tax clause', () => {
@@ -223,7 +232,7 @@ describe('Milestone 4 — Evaluation Dataset & Preset Verification', () => {
     assert.strictEqual(result.overallStatus, 'NEEDS_REVIEW');
   });
 
-  test('preset-sunflower-oil evaluates to COMPLIANT', () => {
+  test('preset-sunflower-oil passes all Rule 6 checks without false NON_COMPLIANT', () => {
     const preset = PRESETS.find((p) => p.id === 'preset-sunflower-oil');
     assert.ok(preset);
     const pdpArea = calculatePdpArea(preset.packageShape, preset.dimensions);
@@ -231,9 +240,31 @@ describe('Milestone 4 — Evaluation Dataset & Preset Verification', () => {
       textBlocks: preset.textBlocks,
       pdpAreaSqCm: pdpArea,
       ruleVersions: DEFAULT_RULES,
-      context: { minObservedFontHeightMm: 3.0 },
+      context: {},
     });
-    assert.strictEqual(result.overallStatus, 'COMPLIANT');
+    assert.strictEqual(result.overallStatus, 'NEEDS_REVIEW');
+    assert.strictEqual(result.evaluations.some((e) => e.status === 'NON_COMPLIANT'), false);
+  });
+
+  test('cylindrical PDF generation includes circumference and computed diameter without missing dimensions', async () => {
+    const pdfBuf = await generateCompliancePdfBuffer({
+      inspectionId: 'INSP-CYL-01',
+      productName: 'HydroBlast Energy Drink',
+      packageShape: 'CYLINDRICAL',
+      dimensions: { height_cm: 22, circumference_cm: 20 },
+      pdpAreaSqCm: 176,
+      overallStatus: 'NEEDS_REVIEW',
+      evaluations: [
+        {
+          ruleCode: 'RULE_7_FONT_SIZE',
+          legalCitation: 'Rule 7, Table-I',
+          status: 'NEEDS_REVIEW',
+          explanation: 'Required: 2.5 mm; Measured: unavailable.',
+        },
+      ],
+    });
+    assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.length > 2000);
+    assert.strictEqual(pdfBuf.subarray(0, 4).toString('ascii'), '%PDF');
   });
 });
 
@@ -246,6 +277,11 @@ describe('Milestone 4 — Statutory PDP Area Calculations', () => {
   test('calculates cylindrical PDP area as 0.4 * height * circumference', () => {
     const area = calculatePdpArea('CYLINDRICAL', { height_cm: 20, circumference_cm: 25 });
     assert.strictEqual(area, 200); // 0.4 * 20 * 25 = 200
+  });
+
+  test('returns null when dimensions are invalid or missing instead of fabricating 120', () => {
+    assert.strictEqual(calculatePdpArea('RECTANGULAR', { height_cm: 0, width_cm: 10 }), null);
+    assert.strictEqual(calculatePdpArea('CYLINDRICAL', { height_cm: 20 }), null);
   });
 });
 

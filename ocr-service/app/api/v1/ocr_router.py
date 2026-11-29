@@ -5,13 +5,13 @@ POST /api/v1/ocr/process-image
   Accepts: multipart/form-data with image file + panel_type
   Returns: OcrResponse JSON
 
-The concrete OCR engine is injected at startup via the app state.
-In production: PaddleOCREngine
-In testing:    MockOCREngine (no model weights required)
+The concrete OCR engine is injected at startup via app state:
+  - Production: PaddleOCREngine
+  - Explicit mock mode / tests: MockOCREngine (marked is_mock=True)
 """
 
+import logging
 import time
-import uuid
 import cv2
 import numpy as np
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
@@ -19,8 +19,10 @@ from ...schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType
 from ...preprocessing.quality_checker import assess_quality
 from ...preprocessing.image_cleaner import preprocess
 from ...core.config import settings
+from ...engines.mock_engine import MockOCREngine
 
 router = APIRouter()
+logger = logging.getLogger("ocr_service")
 
 
 @router.post("/process-image", response_model=OcrResponse)
@@ -32,15 +34,21 @@ async def process_image(
 ) -> OcrResponse:
     """
     Preprocess the uploaded image and run OCR text extraction.
-
-    Returns structured text blocks with bounding boxes and confidence scores.
-    The caller (Express backend) is responsible for persisting the result.
-    This endpoint is stateless — it does NOT store images to disk.
+    Returns 503 if the OCR engine is unavailable (never silently mocks in production).
     """
+    engine = getattr(request.app.state, "ocr_engine", None)
+    if engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="OCR engine is unavailable. Real OCR failed to initialize and mock fallback is disabled.",
+        )
+
     start_ms = int(time.time() * 1000)
 
     # Validate file size
     contents = await file.read()
+    if len(contents) == 0:
+        raise HTTPException(status_code=422, detail="Uploaded image file is empty.")
     if len(contents) > settings.max_image_size_bytes:
         raise HTTPException(
             status_code=413,
@@ -51,7 +59,10 @@ async def process_image(
     arr = np.frombuffer(contents, dtype=np.uint8)
     image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if image is None:
-        raise HTTPException(status_code=422, detail="Could not decode image. Ensure the file is a valid JPEG, PNG, WEBP, or TIFF.")
+        raise HTTPException(
+            status_code=422,
+            detail="Could not decode image. Ensure the file is a valid JPEG, PNG, WEBP, or TIFF.",
+        )
 
     h, w, c = image.shape
 
@@ -61,9 +72,18 @@ async def process_image(
     # Preprocessing
     processed = preprocess(image)
 
-    # OCR extraction via injected engine
-    engine = request.app.state.ocr_engine
-    text_blocks = engine.extract(processed)
+    # OCR extraction via injected engine (never fall back silently on failure)
+    try:
+        text_blocks = engine.extract(processed)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("OCR extraction failed at runtime: %s", exc)
+        raise HTTPException(
+            status_code=500,
+            detail="OCR extraction failed while processing the uploaded image.",
+        ) from exc
+
+    is_mock = isinstance(engine, MockOCREngine) or bool(getattr(request.app.state, "is_mock", False))
+    engine_name = getattr(request.app.state, "engine_name", "mock" if is_mock else "paddleocr")
 
     full_text = "\n".join(b.text for b in text_blocks)
     elapsed_ms = int(time.time() * 1000) - start_ms
@@ -71,6 +91,8 @@ async def process_image(
     return OcrResponse(
         success=True,
         processing_time_ms=elapsed_ms,
+        engine=engine_name,
+        is_mock=is_mock,
         image_metadata=ImageMetadata(
             width=w,
             height=h,

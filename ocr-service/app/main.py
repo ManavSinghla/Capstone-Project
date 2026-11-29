@@ -1,57 +1,87 @@
 """
 main.py - FastAPI application entry point for the OCR service
 
-Engine selection:
-  1. If OCR_ENGINE=mock env var is set, skip PaddleOCR entirely (fast boot).
-  2. Try PaddleOCR (requires paddlepaddle installed in Dockerfile).
-  3. On ANY error (ImportError, OOM, model download failure) fall back to MockOCREngine.
-
-This ensures the service always starts on Render free tier (512 MB RAM).
+Engine selection (explicit, never silent in production):
+  - OCR_ENGINE=mock:
+      Explicitly uses MockOCREngine (returns deterministic test data; marked is_mock=True).
+  - OCR_ENGINE=paddle (default):
+      Loads PaddleOCREngine. If initialization fails:
+        * If ALLOW_MOCK_FALLBACK=true (dev/CI opt-in), falls back to MockOCREngine with is_mock=True.
+        * Otherwise (production default), marks the service UNHEALTHY (HTTP 503 on /health
+          and /process-image) and logs the initialization failure. Never impersonates real OCR.
 """
 
-import os
+import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from .core.config import settings
 from .core.exceptions import generic_exception_handler, validation_exception_handler
 from .api.v1.ocr_router import router as ocr_router
+from .engines.mock_engine import MockOCREngine
+
+logger = logging.getLogger("ocr_service")
 
 
-def _load_engine():
-    """
-    Load the OCR engine at startup.
+def _load_engine_state() -> dict:
+    """Load the configured OCR engine and return its state metadata."""
+    mode = settings.OCR_ENGINE.lower()
 
-    Resolution order:
-      1. OCR_ENGINE=mock  -> MockOCREngine (forced, fastest boot)
-      2. PaddleOCR available -> PaddleOCREngine
-      3. Any error -> MockOCREngine with warning
-
-    Broad except is intentional: PaddleOCR can raise OOM, missing model files,
-    or incompatible paddlepaddle version errors -- all should fall back gracefully.
-    """
-    if os.environ.get("OCR_ENGINE", "").lower() == "mock":
-        from .engines.mock_engine import MockOCREngine  # noqa: PLC0415
-        print("[OCR] OCR_ENGINE=mock -- using MockOCREngine (forced by env).")
-        return MockOCREngine()
+    if mode == "mock":
+        logger.warning("[OCR] OCR_ENGINE=mock -- running in explicit DEMO/MOCK mode.")
+        return {
+            "ocr_engine": MockOCREngine(),
+            "engine_name": "mock",
+            "is_mock": True,
+            "engine_healthy": True,
+            "engine_error": None,
+        }
 
     try:
         from .engines.paddle_engine import PaddleOCREngine  # noqa: PLC0415
+
         engine = PaddleOCREngine(use_gpu=settings.OCR_USE_GPU)
-        print("[OCR] PaddleOCR engine loaded successfully.")
-        return engine
+        logger.info("[OCR] PaddleOCR engine initialized successfully.")
+        return {
+            "ocr_engine": engine,
+            "engine_name": "paddleocr",
+            "is_mock": False,
+            "engine_healthy": True,
+            "engine_error": None,
+        }
     except Exception as exc:  # noqa: BLE001
-        from .engines.mock_engine import MockOCREngine  # noqa: PLC0415
-        print(f"[OCR] WARNING: PaddleOCR unavailable ({type(exc).__name__}: {exc}). Using MockOCREngine.")
-        print("[OCR]          To use real OCR: ensure paddlepaddle is installed and RAM >= 2 GB.")
-        return MockOCREngine()
+        logger.exception("[OCR] CRITICAL: PaddleOCR initialization failed: %s", exc)
+        if settings.ALLOW_MOCK_FALLBACK:
+            logger.warning(
+                "[OCR] ALLOW_MOCK_FALLBACK=true -- falling back to MockOCREngine (marked is_mock=True)."
+            )
+            return {
+                "ocr_engine": MockOCREngine(),
+                "engine_name": "mock",
+                "is_mock": True,
+                "engine_healthy": True,
+                "engine_error": f"PaddleOCR fallback active: {type(exc).__name__}",
+            }
+        return {
+            "ocr_engine": None,
+            "engine_name": "unavailable",
+            "is_mock": False,
+            "engine_healthy": False,
+            "engine_error": f"PaddleOCR failed to initialize ({type(exc).__name__}).",
+        }
+
+
+def _apply_state(target_app: FastAPI, state: dict) -> None:
+    for k, v in state.items():
+        setattr(target_app.state, k, v)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: load engine once into app state
-    app.state.ocr_engine = _load_engine()
+    # Preserve pre-injected test engine if tests set app.state.ocr_engine directly
+    if getattr(app.state, "ocr_engine", None) is None:
+        _apply_state(app, _load_engine_state())
     yield
-    # Shutdown: nothing to clean up for a stateless engine
 
 
 app = FastAPI(
@@ -69,4 +99,26 @@ app.include_router(ocr_router, prefix="/api/v1/ocr", tags=["OCR"])
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "legal-metrology-ocr"}
+    engine = getattr(app.state, "ocr_engine", None)
+    if engine is None:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unhealthy",
+                "service": "legal-metrology-ocr",
+                "healthy": False,
+                "engine": getattr(app.state, "engine_name", "unavailable"),
+                "is_mock": False,
+                "error": getattr(app.state, "engine_error", "OCR engine is not initialized."),
+            },
+        )
+
+    is_mock = isinstance(engine, MockOCREngine) or bool(getattr(app.state, "is_mock", False))
+    engine_name = getattr(app.state, "engine_name", "mock" if is_mock else "paddleocr")
+    return {
+        "status": "ok",
+        "service": "legal-metrology-ocr",
+        "healthy": True,
+        "engine": engine_name,
+        "is_mock": is_mock,
+    }

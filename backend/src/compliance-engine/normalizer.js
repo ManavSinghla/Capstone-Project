@@ -20,36 +20,37 @@ const CURRENCY_REGEX = '(?:rs\\.?|\\u20B9|inr)?';
 // Mandatory format: MRP inclusive of all taxes.
 // 1. With statutory taxes phrase:
 const MRP_WITH_TAXES_PATTERN = new RegExp(
-  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:\\(?\\s*incl(?:usive)?\\.?\\s+(?:of\\s+)?all\\s+taxes\\s*\\)?)`,
+  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:\\/-)?\\s*(?:\\(?\\s*incl(?:usive)?\\.?\\s+(?:of\\s+)?all\\s+taxes\\s*\\)?)`,
   'i'
 );
 
 // 2. Bare MRP without taxes phrase (triggers non-compliance in rule evaluation):
 const MRP_BARE_PATTERN = new RegExp(
-  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)`,
+  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:\\/-)?`,
   'i'
 );
 
 // --- Rule 6(11): Unit Sale Price (USP) -----------------------------------------
 // Accepts: "Unit Sale Price: Rs. 0.60/g", "USP: ₹0.425 per g", "USP: Rs. 1.20 / ml", "USP: ₹50.00 per kg"
 const USP_PATTERN = new RegExp(
-  `(?:unit\\s+sale\\s+price|u\\.?s\\.?p\\.?)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,4})?)\\s*(?:\\/|per\\s+)\\s*(g|kg|gm|gms|ml|l|ltr|litres?|cm|m|meters?|no|nos?\\.?|pieces?|pcs|units?|u|n)\\b`,
+  `(?:unit\\s+sale\\s+price|u\\.?s\\.?p\\.?)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,4})?)\\s*(?:\\/|per\\s+)\\s*(g|kg|gm|gms|ml|l|ltr|litres?|liters?|cm|m|meters?|metres?|no|nos?\\.?|pieces?|pcs|units?|u|n)\\b`,
   'i'
 );
 
 // --- Rule 6(1)(c): Net Quantity ------------------------------------------------
 // Standard metric units under Second Schedule: g, kg, ml, l, m, cm, mm, N, U
+// Also captures common non-standard units (oz, lb) so Rule 6(1)(c) can flag them.
 const NET_QTY_PATTERN =
-  /(?:net\s+(?:wt\.?|weight|qty\.?|quantity|content|vol\.?|volume)|weight|quantity)\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|grams?|l|ltr|litres?|ml|milli\s*litres?|cm|m|meters?|nos?\.?|pieces?|pcs|units?|u|n)\b/i;
+  /(?:net\s+(?:wt\.?|weight|qty\.?|quantity|content|vol\.?|volume)|weight|quantity)\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|grams?|l|ltr|litres?|liters?|ml|milli\s*litres?|cm|mm|m|meters?|metres?|nos?\.?|pieces?|pcs|units?|oz|ounces?|lbs?|pounds?|u|n)\b/i;
 
 // Fallback short net qty pattern (e.g. "200 g", "500 ml" when label is concise)
 const NET_QTY_SHORT_PATTERN =
-  /^([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|ml|cm|m|nos?|pcs|units?)\b/i;
+  /^([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|ml|cm|mm|m|nos?|pcs|units?)\b/i;
 
 // --- Rule 6(1)(d): Month & Year of Manufacture / Packing -----------------------
-// 1. Numeric: "Mfg: 10/2026", "Mfd on 05/2024", "Date of Mfg: 10-2026", "PKD 03/24"
+// 1. Numeric: "Mfg: 10/2026", "Mfd on 05/2024", "Date of Mfg: 15/10/2026", "PKD 03/24"
 const MFG_NUMERIC_PATTERN =
-  /(?:mfg\.?|mfd\.?|manufactured|packing|packed|pkd)\s*(?:date|on)?\s*:?\s*(\d{1,2})[\/\-](\d{2,4})/i;
+  /(?:mfg\.?|mfd\.?|manufactured|packing|packed|pkd)\s*(?:date|on)?\s*:?\s*(?:(\d{1,2})[\/\-])?(\d{1,2})[\/\-](\d{2,4})/i;
 
 // 2. Named month: "Mfg: OCT 2024", "Manufactured: October 2026", "Packed: Jan 2025"
 const MFG_TEXT_PATTERN =
@@ -96,7 +97,7 @@ const GENERIC_NAME_PATTERN =
 
 // --- Rule 6(2): Consumer Care Details ------------------------------------------
 const PHONE_PATTERN =
-  /(?:\+91[-\s]?)?[6-9]\d{9}|1800[-\s]?\d{3}[-\s]?\d{3,4}|1[0-9]{3}-?[0-9]{3}-?[0-9]{4}/;
+  /(?:\+91[-\s]?)?[6-9]\d{9}|1800[-\s]?\d{2,4}[-\s]?\d{3,4}(?:[-\s]?\d{3,4})?|1[0-9]{3}[-\s]?[0-9]{3}[-\s]?[0-9]{4}/;
 const EMAIL_PATTERN =
   /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/;
 const CARE_ADDRESS_PATTERN =
@@ -125,10 +126,11 @@ function normalizeUnit(unitStr) {
   const u = unitStr.toLowerCase().trim();
   if (['g', 'gm', 'gms', 'gram', 'grams'].includes(u)) return 'g';
   if (['kg', 'kgs', 'kilogram', 'kilograms'].includes(u)) return 'kg';
-  if (['ml', 'milli litres', 'millilitres'].includes(u)) return 'ml';
-  if (['l', 'ltr', 'litre', 'litres', 'liter'].includes(u)) return 'l';
+  if (['ml', 'milli litres', 'millilitres', 'milliliters'].includes(u)) return 'ml';
+  if (['l', 'ltr', 'litre', 'litres', 'liter', 'liters'].includes(u)) return 'l';
   if (['cm', 'centimetre', 'centimeter'].includes(u)) return 'cm';
-  if (['m', 'meter', 'metre', 'meters'].includes(u)) return 'm';
+  if (['mm', 'millimetre', 'millimeter'].includes(u)) return 'mm';
+  if (['m', 'meter', 'metre', 'meters', 'metres'].includes(u)) return 'm';
   if (['no', 'nos', 'number', 'piece', 'pieces', 'pcs', 'unit', 'units', 'u', 'n'].includes(u)) return 'number';
   return u;
 }
@@ -212,14 +214,15 @@ export function parseBlock(block) {
   // 4. Manufacturing Date
   const mfgNumMatch = text.match(MFG_NUMERIC_PATTERN);
   if (mfgNumMatch) {
-    const month = parseInt(mfgNumMatch[1], 10);
-    const year = normalizeYear(mfgNumMatch[2]);
+    const month = parseInt(mfgNumMatch[2], 10);
+    const year = normalizeYear(mfgNumMatch[3]);
     if (month >= 1 && month <= 12) {
       return {
         fieldName: 'mfg_date',
         parsed: {
           ...base,
           normalizedValue: {
+            day: mfgNumMatch[1] ? parseInt(mfgNumMatch[1], 10) : null,
             month,
             year,
             formatted: `${String(month).padStart(2, '0')}/${year}`,
@@ -336,9 +339,29 @@ export function parseBlock(block) {
     };
   }
 
-  // 8. Manufacturer / Packer Address
+  // 8. Explicit Manufacturer / Packer / Importer Address (when explicit role lead-in exists)
   const mfgAddrMatch = text.match(MFG_ADDRESS_PATTERN);
   const pinMatch = text.match(INDIAN_PINCODE_PATTERN);
+  const phone = text.match(PHONE_PATTERN);
+  const email = text.match(EMAIL_PATTERN);
+  const careAddress = text.match(CARE_ADDRESS_PATTERN);
+
+  // Check Customer Care BEFORE pinMatch-only fallback so a care address with a PIN
+  // is not misclassified as the manufacturer block.
+  if (!mfgAddrMatch && (phone || email || careAddress)) {
+    return {
+      fieldName: 'customer_care',
+      parsed: {
+        ...base,
+        normalizedValue: {
+          phone: phone ? phone[0] : null,
+          email: email ? email[0] : null,
+          address: careAddress ? careAddress[1].trim() : null,
+        },
+      },
+    };
+  }
+
   if (mfgAddrMatch || pinMatch) {
     const fullText = text.trim();
     const roleMatch = fullText.match(/(mfg|manufactured|pkd|packed|marketed|imported)/i);
@@ -377,10 +400,7 @@ export function parseBlock(block) {
     };
   }
 
-  // 9. Customer Care (Phone, Email, Address)
-  const phone = text.match(PHONE_PATTERN);
-  const email = text.match(EMAIL_PATTERN);
-  const careAddress = text.match(CARE_ADDRESS_PATTERN);
+  // 9. Customer Care fallback
   if (phone || email || careAddress) {
     return {
       fieldName: 'customer_care',
@@ -461,5 +481,7 @@ export function normalizeDeclarations(textBlocks = []) {
  * @returns {boolean}
  */
 export function isConfident(declaration) {
-  return Boolean(declaration && declaration.confidence >= MIN_CONFIDENCE_THRESHOLD);
+  if (!declaration) return false;
+  if (declaration.isUserOverridden === true) return true;
+  return Boolean(declaration.confidence >= MIN_CONFIDENCE_THRESHOLD);
 }

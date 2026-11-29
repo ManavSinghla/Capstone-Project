@@ -219,6 +219,26 @@ describe('Rule 6(11) — Unit Sale Price (verified, non-provisional)', () => {
     const uspEval = evaluations.find((e) => e.ruleCode === 'RULE_6_11_USP');
     expect(uspEval.status).toBe(RuleStatus.NON_COMPLIANT);
   });
+
+  test('COMPLIANT — 2 kg package @ Rs 100 with USP Rs 50.00/kg (unit conversion accuracy)', () => {
+    const { evaluations } = run([
+      makeBlock('MRP Rs. 100.00 (Incl. of all taxes)'),
+      makeBlock('Net Wt: 2 kg'),
+      makeBlock('Unit Sale Price: Rs. 50.00 / kg'),
+    ]);
+    const uspEval = evaluations.find((e) => e.ruleCode === 'RULE_6_11_USP');
+    expect(uspEval.status).toBe(RuleStatus.COMPLIANT);
+  });
+
+  test('COMPLIANT — 1500 g package @ Rs 75 with USP Rs 50.00/kg (g to kg conversion)', () => {
+    const { evaluations } = run([
+      makeBlock('MRP Rs. 75.00 (Incl. of all taxes)'),
+      makeBlock('Net Wt: 1500 g'),
+      makeBlock('Unit Sale Price: Rs. 50.00 / kg'),
+    ]);
+    const uspEval = evaluations.find((e) => e.ruleCode === 'RULE_6_11_USP');
+    expect(uspEval.status).toBe(RuleStatus.COMPLIANT);
+  });
 });
 
 // --- Rule 7: Font Size Table-I -----------------------------------------------
@@ -370,6 +390,40 @@ describe('HITL Re-Evaluation (Instant live evaluation without OCR)', () => {
       ruleVersions: [mrpRule],
     });
     expect(reEvaluated.overallStatus).toBe(RuleStatus.COMPLIANT);
+  });
+
+  test('HITL override resolves low-confidence field without being blocked by OCR confidence', () => {
+    const mrpRule = makeRuleVersion({ ruleCode: 'RULE_6_1_E_MRP', isProvisional: false });
+    const initial = runComplianceCheck({
+      textBlocks: [makeBlock('MRP Rs. 75.00 (Incl. of all taxes)', 0.62)],
+      pdpAreaSqCm: 120,
+      ruleVersions: [mrpRule],
+    });
+    expect(initial.overallStatus).toBe(RuleStatus.NEEDS_REVIEW);
+
+    const overridden = {
+      ...initial.declarations,
+      mrp: {
+        ...initial.declarations.mrp,
+        isUserOverridden: true,
+      },
+    };
+    const reEval = runComplianceCheck({
+      declarations: overridden,
+      pdpAreaSqCm: 120,
+      ruleVersions: [mrpRule],
+    });
+    expect(reEval.overallStatus).toBe(RuleStatus.COMPLIANT);
+  });
+
+  test('Rule 6(1)(aa) does NOT falsely mark missing manufacturer + missing origin as COMPLIANT', () => {
+    const originRule = makeRuleVersion({ ruleCode: 'RULE_6_1_AA_ORIGIN', isProvisional: false });
+    const res = runComplianceCheck({
+      textBlocks: [makeBlock('MRP Rs. 50.00 (Incl. of all taxes)')],
+      pdpAreaSqCm: 120,
+      ruleVersions: [originRule],
+    });
+    expect(res.evaluations[0].status).toBe(RuleStatus.NEEDS_REVIEW);
   });
 });
 
