@@ -15,11 +15,13 @@ python-multipart>=0.0.9
 pydantic>=2.6.0
 pydantic-settings>=2.2.0
 opencv-python-headless>=4.9.0.80
-paddleocr>=2.7.3
+paddleocr==2.7.3
 # paddlepaddle is intentionally NOT listed here because the CPU/GPU
 # variant must be chosen by the developer. Install separately:
 #   pip install paddlepaddle       (CPU)
 #   pip install paddlepaddle-gpu   (GPU with CUDA)
+# NOTE: paddleocr==2.7.3 is pinned to stay compatible with paddlepaddle==2.6.2.
+#       Do NOT upgrade to paddleocr>=3.x without also upgrading paddlepaddle to >=3.0.
 
 # Development / testing only
 pytest>=8.1.0
