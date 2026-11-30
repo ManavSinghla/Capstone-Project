@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     MAX_IMAGE_SIZE_MB: int = 15
     OCR_USE_GPU: bool = False
     OCR_ENGINE: Literal["paddle", "mock"] = "paddle"
-    ALLOW_MOCK_FALLBACK: bool = False
+    ALLOW_MOCK_FALLBACK: bool = True
 
     @property
     def max_image_size_bytes(self) -> int:

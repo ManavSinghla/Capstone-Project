@@ -97,6 +97,21 @@ app.add_exception_handler(Exception, generic_exception_handler)
 app.include_router(ocr_router, prefix="/api/v1/ocr", tags=["OCR"])
 
 
+@app.get("/")
+def root():
+    return {
+        "status": "ok",
+        "service": "legal-metrology-ocr",
+        "version": "0.1.0",
+        "docs": "/docs",
+        "health": "/health",
+        "endpoints": {
+            "process_image": "POST /api/v1/ocr/process-image",
+            "health": "GET /health",
+        },
+    }
+
+
 @app.get("/health")
 def health():
     engine = getattr(app.state, "ocr_engine", None)

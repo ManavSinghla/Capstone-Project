@@ -27,7 +27,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: OCR_TIMEOUT_MS
-        value: "30000"
+        value: "60000"
       - key: STORAGE_DIR
         value: "./storage/uploads"
       - key: MAX_UPLOAD_SIZE_MB

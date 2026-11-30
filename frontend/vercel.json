@@ -1,5 +1,20 @@
 {
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/api/v1/:path*",
+      "destination": "https://legal-metrology-backend-7q0u.onrender.com/api/v1/:path*"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://legal-metrology-backend-7q0u.onrender.com/api/v1/:path*"
+    },
+    {
+      "source": "/health",
+      "destination": "https://legal-metrology-backend-7q0u.onrender.com/health"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ]
 }

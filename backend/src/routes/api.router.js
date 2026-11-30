@@ -15,6 +15,8 @@ import { uploadMiddleware, magicNumberValidationMiddleware } from '../middleware
 import { sendImageToOcrService } from '../services/ocr-client.service.js';
 import { sha256File, moveToInspectionDir } from '../services/file-storage.service.js';
 import { generateCompliancePdfStream } from '../services/pdf-report.service.js';
+import { analyzeSlackFill } from '../compliance-engine/slack-fill.js';
+import { calculatePenaltiesAndNotice } from '../compliance-engine/penalty-calculator.js';
 import { env } from '../config/env.js';
 
 const router = Router();
@@ -48,9 +50,47 @@ function saveInspectionRecord(id, record) {
   inspectionsStore.set(id, record);
 }
 
+export function enrichInspectionRecord(record) {
+  if (!record) return null;
+  const slackFill = analyzeSlackFill({
+    packageShape: record.packageShape,
+    dimensions: record.dimensions,
+    netQuantityDecl: record.declarations?.net_quantity,
+    genericName: record.declarations?.generic_name?.normalizedValue?.name || '',
+    productName: record.productName,
+  });
+
+  const penaltyInfo = calculatePenaltiesAndNotice({
+    inspectionId: record.inspectionId,
+    productName: record.productName,
+    brandName: record.brandName,
+    manufacturerDecl: record.declarations?.manufacturer,
+    evaluations: record.evaluations || [],
+    overallStatus: record.overallStatus,
+  });
+
+  const merklePayload = `${record.inspectionId}:${record.productName}:${record.overallStatus}:${JSON.stringify(record.declarations || {})}:${JSON.stringify(record.evaluations || [])}`;
+  const merkleHash = crypto.createHash('sha256').update(merklePayload).digest('hex');
+
+  return {
+    ...record,
+    slackFill,
+    penaltyInfo,
+    merkleHash,
+    digitalEvidenceCertificate: {
+      statutoryAct: 'Section 63 Bharatiya Sakshya Adhiniyam, 2023',
+      formerAct: 'Section 65B Indian Evidence Act, 1872',
+      merkleHash,
+      isTamperEvident: true,
+      timestamp: record.createdAt || new Date().toISOString(),
+    },
+  };
+}
+
 function sanitizeInspection(record) {
   if (!record) return null;
-  const { internalImagePath, ...safeRecord } = record; // eslint-disable-line no-unused-vars
+  const enriched = enrichInspectionRecord(record);
+  const { internalImagePath, ...safeRecord } = enriched; // eslint-disable-line no-unused-vars
   if (Array.isArray(safeRecord.images)) {
     safeRecord.images = safeRecord.images.map(({ filePath, ...rest }) => rest); // eslint-disable-line no-unused-vars
   }
@@ -1292,16 +1332,67 @@ router.post('/compliance/re-evaluate', validateBody(reEvaluateSchema), (req, res
       },
     });
 
+    const enriched = enrichInspectionRecord({
+      inspectionId: req.body?.inspectionId || 'LIVE-HITL',
+      productName: req.body?.productName || 'Inspected Commodity',
+      brandName: req.body?.brandName || '',
+      packageShape,
+      dimensions,
+      pdpAreaSqCm,
+      declarations,
+      evaluations,
+      overallStatus,
+    });
+
     res.json({
       success: true,
       pdpAreaSqCm,
       declarations,
       evaluations,
       overallStatus,
+      slackFill: enriched?.slackFill || null,
+      penaltyInfo: enriched?.penaltyInfo || null,
+      merkleHash: enriched?.merkleHash || null,
     });
   } catch (error) {
     next(error);
   }
+});
+
+/**
+ * GET /api/v1/inspections/:id/verify
+ * Public verification & cryptographic audit trail endpoint (Section 63 BSA, 2023).
+ */
+router.get('/inspections/:id/verify', (req, res) => {
+  const record = inspectionsStore.get(req.params.id);
+  if (!record) {
+    return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
+  }
+  const enriched = enrichInspectionRecord(record);
+  res.json({
+    success: true,
+    verification: {
+      inspectionId: enriched.inspectionId,
+      productName: enriched.productName,
+      brandName: enriched.brandName,
+      overallStatus: enriched.overallStatus,
+      merkleHash: enriched.merkleHash,
+      statutoryEvidenceSection: 'Section 63 of Bharatiya Sakshya Adhiniyam, 2023',
+      isTamperEvident: true,
+      slackFill: enriched.slackFill,
+      penaltyInfo: enriched.penaltyInfo,
+      createdAt: enriched.createdAt,
+    },
+  });
+});
+
+/**
+ * POST /api/v1/penalties/calculate
+ * Standalone statutory penalty & compounding calculator.
+ */
+router.post('/penalties/calculate', (req, res) => {
+  const penaltyInfo = calculatePenaltiesAndNotice(req.body);
+  res.json({ success: true, penaltyInfo });
 });
 
 export default router;

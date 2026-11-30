@@ -30,7 +30,7 @@ app.use(helmet());
 
 // In development: allow all origins.
 // In production: allow origins listed in CORS_ORIGINS env var (comma-separated),
-// plus always allow same-origin (no Origin header) for server-to-server calls.
+// all *.vercel.app deployment domains, localhost, and same-origin calls.
 const allowedOrigins = env.CORS_ORIGINS
   ? env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
   : [];
@@ -41,6 +41,8 @@ app.use(cors({
     : (origin, cb) => {
         if (!origin) return cb(null, true);
         if (allowedOrigins.includes(origin)) return cb(null, true);
+        if (/^https:\/\/.*\.vercel\.app$/.test(origin)) return cb(null, true);
+        if (/^https?:\/\/localhost(:\d+)?$/.test(origin)) return cb(null, true);
         const err = new Error(`CORS: origin '${origin}' not allowed`);
         err.statusCode = 403;
         cb(err);
@@ -52,11 +54,36 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false }));
 
 // --- Routes ------------------------------------------------------------------
-app.use('/api/v1', createRateLimiter({ windowMs: 60_000, max: 120 }), apiRouter);
+const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 120 });
+
+// Primary API routes (/api/v1 and /api)
+app.use('/api/v1', apiLimiter, apiRouter);
+app.use('/api', apiLimiter, apiRouter);
+
+// Service discovery root & health endpoints
+app.get('/', (req, res) =>
+  res.json({
+    status: 'ok',
+    service: 'legal-metrology-backend',
+    version: '1.0.0',
+    endpoints: {
+      health: '/health',
+      status: '/api/v1/status',
+      rules: '/api/v1/rules',
+      presets: '/api/v1/presets',
+      processInspection: 'POST /api/v1/inspections/process',
+      reEvaluate: 'POST /api/v1/compliance/re-evaluate',
+      generateReport: 'POST /api/v1/report/generate',
+    },
+  })
+);
 
 app.get('/health', (req, res) =>
   res.json({ status: 'ok', service: 'legal-metrology-backend', env: env.NODE_ENV })
 );
+
+// Fault-tolerant un-prefixed route fallback (e.g. direct /rules or /presets)
+app.use(apiLimiter, apiRouter);
 
 // --- 404 ---------------------------------------------------------------------
 app.use((req, res) => {

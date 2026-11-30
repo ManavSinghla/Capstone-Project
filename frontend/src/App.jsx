@@ -5,6 +5,8 @@ import BoundingBoxCanvas from './components/BoundingBoxCanvas';
 import HITLDeclarationEditor from './components/HITLDeclarationEditor';
 import ComplianceScorecard from './components/ComplianceScorecard';
 import QualityBanner from './components/QualityBanner';
+import SlackFillCard from './components/SlackFillCard';
+import PenaltyNoticeModal from './components/PenaltyNoticeModal';
 import { PRESETS, calculateClientPdpArea } from './services/clientComplianceEngine';
 import {
   evaluatePreset,
@@ -47,6 +49,9 @@ export default function App() {
   const [originalAiDeclarations, setOriginalAiDeclarations] = useState({});
   const [evaluations, setEvaluations] = useState([]);
   const [overallStatus, setOverallStatus] = useState('IDLE');
+  const [slackFill, setSlackFill] = useState(null);
+  const [penaltyInfo, setPenaltyInfo] = useState(null);
+  const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
 
   // UI & Error State
   const [selectedBlockId, setSelectedBlockId] = useState(null);
@@ -104,11 +109,15 @@ export default function App() {
         if (seq !== evalSeqRef.current) return; // Ignore stale response
         setEvaluations(res.evaluations || []);
         setOverallStatus(res.overallStatus || 'NEEDS_REVIEW');
+        setSlackFill(res.slackFill || null);
+        setPenaltyInfo(res.penaltyInfo || null);
         setOcrError(null);
       } catch (err) {
         if (seq !== evalSeqRef.current) return;
         setEvaluations([]);
         setOverallStatus('EVALUATION_UNAVAILABLE');
+        setSlackFill(null);
+        setPenaltyInfo(null);
         setBackendError(err.message || 'Unable to reach backend compliance engine.');
       } finally {
         if (seq === evalSeqRef.current) {
@@ -166,12 +175,16 @@ export default function App() {
       setOriginalAiDeclarations(JSON.parse(JSON.stringify(res.declarations || {})));
       setEvaluations(res.evaluations || []);
       setOverallStatus(res.overallStatus || 'NEEDS_REVIEW');
+      setSlackFill(res.slackFill || null);
+      setPenaltyInfo(res.penaltyInfo || null);
     } catch (err) {
       if (seq !== evalSeqRef.current) return;
       setDeclarations({});
       setOriginalAiDeclarations({});
       setEvaluations([]);
       setOverallStatus('EVALUATION_UNAVAILABLE');
+      setSlackFill(null);
+      setPenaltyInfo(null);
       setBackendError(err.message || 'Backend unavailable for demo preset evaluation.');
     } finally {
       if (seq === evalSeqRef.current) {
@@ -208,6 +221,9 @@ export default function App() {
     setOriginalAiDeclarations({});
     setEvaluations([]);
     setOverallStatus('IDLE');
+    setSlackFill(null);
+    setPenaltyInfo(null);
+    setIsPenaltyModalOpen(false);
     setOcrError(null);
     setBackendError(null);
     setDimensionError(null);
@@ -295,6 +311,8 @@ export default function App() {
     setOriginalAiDeclarations(JSON.parse(JSON.stringify(result.declarations || {})));
     setEvaluations(result.evaluations || []);
     setOverallStatus(result.overallStatus || 'NEEDS_REVIEW');
+    setSlackFill(result.slackFill || null);
+    setPenaltyInfo(result.penaltyInfo || null);
     setQuality(result.quality || null);
     setImageDimensions(result.imageDimensions || null);
     setOcrError(null);
@@ -324,6 +342,9 @@ export default function App() {
     setOriginalAiDeclarations({});
     setEvaluations([]);
     setOverallStatus('IDLE');
+    setSlackFill(null);
+    setPenaltyInfo(null);
+    setIsPenaltyModalOpen(false);
     setOcrError(null);
     setBackendError(null);
 
@@ -477,7 +498,7 @@ export default function App() {
             />
           </div>
 
-          {/* Right Column: HITL Editor & Compliance Scorecard */}
+          {/* Right Column: HITL Editor, Slack-Fill & Compliance Scorecard */}
           <div className="lg:col-span-6 flex flex-col gap-4 min-w-0">
             <HITLDeclarationEditor
               declarations={declarations}
@@ -487,6 +508,8 @@ export default function App() {
               selectedFieldKey={selectedFieldKey}
               isEvaluating={isEvaluating}
             />
+
+            {slackFill && <SlackFillCard slackFill={slackFill} />}
 
             <ComplianceScorecard
               evaluations={evaluations}
@@ -506,10 +529,20 @@ export default function App() {
               onExportPdf={handleExportPdf}
               isExportingPdf={isExportingPdf}
               canExportPdf={canExportPdf}
+              penaltyInfo={penaltyInfo}
+              onOpenPenaltyModal={() => setIsPenaltyModalOpen(true)}
             />
           </div>
         </div>
       </main>
+
+      <PenaltyNoticeModal
+        isOpen={isPenaltyModalOpen}
+        onClose={() => setIsPenaltyModalOpen(false)}
+        penaltyInfo={penaltyInfo}
+        productName={productName}
+        inspectionId={activeInspectionId || 'LIVE-INSP'}
+      />
 
       <footer className="bg-white border-t border-slate-200 py-3.5 px-4 sm:px-6 text-center text-[11px] sm:text-xs text-slate-500">
         Legal Metrology (Packaged Commodities) Compliance Checker · Smart India Hackathon Problem Statement 26034 · Department of Consumer Affairs

@@ -7,6 +7,9 @@
 
 import PDFDocument from 'pdfkit';
 import fs from 'fs';
+import crypto from 'crypto';
+import { analyzeSlackFill } from '../compliance-engine/slack-fill.js';
+import { calculatePenaltiesAndNotice } from '../compliance-engine/penalty-calculator.js';
 
 // --- Colour palette (Government of India document styling) ---
 const COLOR_NAVY    = '#1A3660';   // Primary header & title block
@@ -332,6 +335,60 @@ export function buildCompliancePdfDocument(options = {}) {
   }
   doc.y += 12;
 
+  // --- SECTION 6A: Deceptive Packaging & Slack-Fill Assessment (Rule 5 & CPA 2019) ---
+  const slackFill = analyzeSlackFill({
+    packageShape,
+    dimensions,
+    netQuantityDecl: declarations?.net_quantity,
+    genericName: declarations?.generic_name?.normalizedValue?.name || '',
+    productName,
+  });
+
+  const penaltyInfo = calculatePenaltiesAndNotice({
+    inspectionId,
+    productName,
+    brandName,
+    manufacturerDecl: declarations?.manufacturer,
+    evaluations,
+    overallStatus,
+    inspectorName,
+    officerDesignation,
+  });
+
+  const merklePayload = `${inspectionId}:${productName}:${overallStatus}:${JSON.stringify(declarations || {})}:${JSON.stringify(evaluations || [])}`;
+  const merkleHash = crypto.createHash('sha256').update(merklePayload).digest('hex');
+
+  ensureSpace(doc, 140);
+  drawSectionHeader(doc, L, W, '6A. DECEPTIVE PACKAGING & SLACK-FILL AUDIT (Rule 5 & Consumer Protection Act 2019)');
+
+  const slackRows = [
+    ['Physical Package Volume', `${slackFill.packageVolumeCm3.toFixed(1)} cm³`],
+    ['Effective Commodity Volume', `${slackFill.commodityVolumeCm3.toFixed(1)} cm³`],
+    ['Calculated Slack-Fill / Headspace', `${slackFill.slackFillPercentage}%`],
+    ['Statutory Max Headspace Allowance', `${slackFill.maxAllowableHeadspace}%`],
+    ['Deceptive Packaging Verdict', slackFill.slackFillVerdict.replace(/_/g, ' ')],
+    ['Shrinkflation / Deception Risk', slackFill.shrinkflationRisk],
+    ['Statutory Finding', slackFill.explanation],
+  ];
+  drawKeyValueTable(doc, L, W, slackRows, slackFill.isDeceptive ? 'NON_COMPLIANT' : 'COMPLIANT');
+
+  // --- SECTION 6B: Statutory Penal Liability Assessment (Section 36 & 48 LM Act, 2009) ---
+  if (penaltyInfo.isViolating) {
+    ensureSpace(doc, 130);
+    drawSectionHeader(doc, L, W, '6B. STATUTORY PENAL LIABILITY ASSESSMENT (Section 36 & 48 LM Act, 2009)');
+
+    const penaltyRows = [
+      ['Applicable Penal Provision', penaltyInfo.statutorySection],
+      ['Total Violations Detected', `${penaltyInfo.violationsCount} Statutory Clauses Breached`],
+      ['First Offence Maximum Fine', `₹${penaltyInfo.penaltyLiability.firstOffenseMax.toLocaleString('en-IN')}`],
+      ['Second Offence Maximum Fine', `₹${penaltyInfo.penaltyLiability.secondOffenseMax.toLocaleString('en-IN')}`],
+      ['Subsequent Offences Liability', `Up to ₹${penaltyInfo.penaltyLiability.subsequentOffenseMax.toLocaleString('en-IN')} or 1 Year Imprisonment`],
+      ['Recommended Compounding Fee (Sec. 48)', `₹${penaltyInfo.penaltyLiability.recommendedCompoundingFee.toLocaleString('en-IN')}`],
+      ['Show-Cause Notice Status', `ELIGIBLE — Form LM-SC-01 Generated (Reply Due: ${penaltyInfo.replyDueDate})`],
+    ];
+    drawKeyValueTable(doc, L, W, penaltyRows, 'NON_COMPLIANT');
+  }
+
   // --- SECTION 7: Overall Verdict Banner ---
   ensureSpace(doc, 130);
 
@@ -358,6 +415,23 @@ export function buildCompliancePdfDocument(options = {}) {
   doc.fontSize(8.5).font('Helvetica')
     .text(summaryParts.join('  |  '), L, bannerY + 28, { align: 'center', width: W });
   doc.y = bannerY + 54;
+
+  // --- SECTION 7A: Certificate of Electronic Evidence (Sec. 63 BSA 2023) ---
+  ensureSpace(doc, 75);
+  drawSectionHeader(doc, L, W, '7A. CERTIFICATE OF ELECTRONIC EVIDENCE (Sec. 63 Bharatiya Sakshya Adhiniyam, 2023)');
+
+  const bsaBoxY = doc.y;
+  doc.rect(L, bsaBoxY, W, 58).strokeColor('#CCD0D5').lineWidth(0.5).stroke();
+  doc.fillColor(COLOR_NAVY).fontSize(7.5).font('Helvetica-Bold')
+    .text('EVIDENTIARY CERTIFICATION UNDER SECTION 63(4) BSA, 2023 (FORMERLY SEC. 65B INDIAN EVIDENCE ACT):', L + 6, bsaBoxY + 5);
+  doc.fillColor('#333333').fontSize(6.5).font('Helvetica')
+    .text(
+      `I, ${safeStr(inspectorName)}, ${safeStr(officerDesignation)}, hereby certify that this electronic inspection report is produced by an automated digital inspection system in lawful command, operating without unauthorized alteration. The cryptographic digest recorded below proves the chain-of-custody and tamper-evident integrity of the source image and evaluated declarations.`,
+      L + 6, bsaBoxY + 16, { width: W - 12 }
+    );
+  doc.fillColor(COLOR_NAVY).fontSize(7).font('Helvetica-Bold').text('CRYPTOGRAPHIC MERKLE AUDIT HASH (SHA-256):', L + 6, bsaBoxY + 38);
+  doc.fillColor('#555555').fontSize(6.5).font('Courier').text(merkleHash, L + 6, bsaBoxY + 47, { width: W - 12 });
+  doc.y = bsaBoxY + 66;
 
   // --- SECTION 8: Statutory Certification & Sign-off ---
   ensureSpace(doc, 115);

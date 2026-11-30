@@ -24,6 +24,8 @@ export default function ComplianceScorecard({
   onExportPdf,
   isExportingPdf = false,
   canExportPdf = false,
+  penaltyInfo = null,
+  onOpenPenaltyModal = null,
 }) {
   const [filter, setFilter] = useState('ALL');
   const [expandedCode, setExpandedCode] = useState(null);
@@ -325,11 +327,23 @@ export default function ComplianceScorecard({
         )}
       </div>
 
-      {/* Export Official PDF Memo Button */}
+      {/* Export Official PDF Memo Button & Statutory Penalties Notice */}
       <div className="p-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] text-slate-500 font-medium">
-          Official statutory report under Section 15 of Legal Metrology Act, 2009
-        </span>
+        <div className="flex items-center gap-2">
+          {penaltyInfo?.isViolating && onOpenPenaltyModal && (
+            <button
+              type="button"
+              onClick={onOpenPenaltyModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 shadow-xs transition-all cursor-pointer min-h-[32px]"
+            >
+              <Scale className="w-3.5 h-3.5 shrink-0" />
+              Statutory Penalties (Sec. 36)
+            </button>
+          )}
+          <span className="text-[11px] text-slate-500 font-medium">
+            Official statutory report under Section 15 & 36 of Legal Metrology Act, 2009
+          </span>
+        </div>
         <button
           type="button"
           onClick={onExportPdf}
