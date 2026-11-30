@@ -17,7 +17,7 @@ import numpy as np
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
 from app.schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType
 from app.preprocessing.quality_checker import assess_quality
-from app.preprocessing.image_cleaner import preprocess
+from app.preprocessing.image_cleaner import preprocess, resize_if_needed
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
 
@@ -66,11 +66,14 @@ async def process_image(
 
     h, w, c = image.shape
 
-    # Quality assessment on original (before preprocessing)
-    quality = assess_quality(image)
+    # Downscale high-resolution images to max 800px to protect 512MB RAM ceiling
+    scaled_image, scale = resize_if_needed(image, max_dim=800)
+
+    # Quality assessment on scaled image
+    quality = assess_quality(scaled_image)
 
     # Preprocessing
-    processed = preprocess(image)
+    processed = preprocess(scaled_image)
 
     # OCR extraction via injected engine (never fall back silently on failure)
     try:
@@ -81,6 +84,20 @@ async def process_image(
             status_code=500,
             detail="OCR extraction failed while processing the uploaded image.",
         ) from exc
+    finally:
+        import gc
+        gc.collect()
+
+    # Remap bounding box coordinates back to original unscaled image dimensions
+    if scale != 1.0 and scale > 0:
+        inv = 1.0 / scale
+        for b in text_blocks:
+            b.bounding_box.x_min = int(round(b.bounding_box.x_min * inv))
+            b.bounding_box.y_min = int(round(b.bounding_box.y_min * inv))
+            b.bounding_box.x_max = int(round(b.bounding_box.x_max * inv))
+            b.bounding_box.y_max = int(round(b.bounding_box.y_max * inv))
+            if b.estimated_font_height_px:
+                b.estimated_font_height_px = round(b.estimated_font_height_px * inv, 1)
 
     is_mock = isinstance(engine, MockOCREngine) or bool(getattr(request.app.state, "is_mock", False))
     engine_name = getattr(request.app.state, "engine_name", "mock" if is_mock else "paddleocr")

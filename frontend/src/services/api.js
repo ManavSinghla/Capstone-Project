@@ -63,8 +63,13 @@ async function parseJsonSafely(res) {
 }
 
 function mapHttpErrorMessage(status, parsedBody) {
-  const serverMsg = parsedBody?.error || parsedBody?.message || parsedBody?.detail;
-  if (serverMsg) return serverMsg;
+  let serverMsg = parsedBody?.error || parsedBody?.message || parsedBody?.detail;
+  if (serverMsg) {
+    if (typeof serverMsg === 'string' && (/<!doctype/i.test(serverMsg) || serverMsg.includes('<html') || serverMsg.includes('<style'))) {
+      return 'OCR microservice is currently starting up or temporarily busy on Render free tier. Please wait 15-30 seconds and try again.';
+    }
+    return serverMsg;
+  }
 
   if (status === 400) return 'Invalid request parameters. Please check your inputs.';
   if (status === 404) return 'Requested backend API endpoint or inspection record was not found (404).';

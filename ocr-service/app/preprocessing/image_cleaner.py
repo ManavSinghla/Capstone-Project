@@ -15,6 +15,21 @@ import cv2
 import numpy as np
 
 
+def resize_if_needed(image: np.ndarray, max_dim: int = 800) -> tuple[np.ndarray, float]:
+    """
+    Resizes image maintaining aspect ratio if larger than max_dim.
+    Reduces memory footprint by up to 90% for high-res smartphone photos,
+    preventing out-of-memory crashes on free-tier containers.
+    Returns (resized_image, scale_factor).
+    """
+    h, w = image.shape[:2]
+    if max(h, w) > max_dim:
+        scale = max_dim / float(max(h, w))
+        new_w, new_h = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
+        return cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_AREA), scale
+    return image, 1.0
+
+
 def to_grayscale(image: np.ndarray) -> np.ndarray:
     """Converts a BGR image to grayscale if not already single-channel."""
     if len(image.shape) == 3:

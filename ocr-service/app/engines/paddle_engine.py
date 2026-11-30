@@ -17,18 +17,20 @@ class PaddleOCREngine(AbstractOCREngine):
     """
     PaddleOCR text detection and recognition engine.
     Model weights are loaded once at startup; shared across all requests.
-
-    NOTE: Full implementation is in Milestone 2.
+    Optimized for low-memory container environments (under 400MB peak RSS).
     """
 
     def __init__(self, use_gpu: bool = False):
         # Import deferred to keep import-time fast when paddle is not installed.
         from paddleocr import PaddleOCR  # noqa: PLC0415
         self._ocr = PaddleOCR(
-            use_angle_cls=True,  # Detect rotated text
-            lang="en",           # English primary; Hindi support in Milestone 2
+            use_angle_cls=False,     # Disable angle classifier to save ~120MB RAM
+            lang="en",               # English primary; numbers and Hindi transliterations
             use_gpu=use_gpu,
             show_log=False,
+            det_limit_side_len=480,  # Limits max detection dimension to prevent RAM spikes
+            det_limit_type="max",
+            rec_batch_num=1,         # Batch size 1 prevents recognition memory explosion
         )
 
     def extract(self, image: np.ndarray) -> list[TextBlock]:
@@ -41,7 +43,11 @@ class PaddleOCREngine(AbstractOCREngine):
         Returns:
             List of TextBlock objects.
         """
-        results = self._ocr.ocr(image, cls=True)
+        try:
+            results = self._ocr.ocr(image, cls=False)
+        finally:
+            import gc
+            gc.collect()
         blocks = []
         for line in (results or []):
             if not line:

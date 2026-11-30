@@ -23,46 +23,82 @@ export async function sendImageToOcrService(filePath, panelType = 'PDP') {
 
   const fileName = path.basename(filePath);
   const fileBytes = await fs.promises.readFile(filePath);
-  const fileBlob = new Blob([fileBytes]);
 
-  const formData = new FormData();
-  formData.append('file', fileBlob, fileName);
-  formData.append('panel_type', panelType);
+  const maxAttempts = 2;
+  let lastError;
 
-  try {
-    const response = await fetch(env.OCR_SERVICE_URL, {
-      method: 'POST',
-      body: formData,
-      headers: {
-        Accept: 'application/json',
-      },
-      signal: AbortSignal.timeout(env.OCR_TIMEOUT_MS),
-    });
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Recreate Blob and FormData for each attempt to avoid consumed stream issues
+    const fileBlob = new Blob([fileBytes]);
+    const formData = new FormData();
+    formData.append('file', fileBlob, fileName);
+    formData.append('panel_type', panelType);
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      let detail = errorText;
-      try {
-        const json = JSON.parse(errorText);
-        detail = json.detail || json.message || errorText;
-      } catch {
-        // use raw errorText
+    try {
+      const response = await fetch(env.OCR_SERVICE_URL, {
+        method: 'POST',
+        body: formData,
+        headers: {
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(env.OCR_TIMEOUT_MS),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let detail = '';
+
+        // If the upstream reverse proxy (Render / Cloudflare) returned an HTML error page (502 / 503)
+        if (
+          response.headers.get('content-type')?.includes('text/html') ||
+          /^\s*<!doctype/i.test(errorText) ||
+          /^\s*<html/i.test(errorText)
+        ) {
+          if (response.status === 502 || response.status === 503 || response.status === 504) {
+            detail = 'OCR service is temporarily unavailable (container waking up or restarting). Please retry in 30 seconds.';
+          } else {
+            detail = `HTTP ${response.status} HTML error page from reverse proxy.`;
+          }
+        } else {
+          try {
+            const json = JSON.parse(errorText);
+            detail = json.detail || json.message || errorText;
+          } catch {
+            detail = errorText.slice(0, 300);
+          }
+        }
+
+        // Retry once on 502/503 (Render free-tier cold-start)
+        if ((response.status === 502 || response.status === 503) && attempt < maxAttempts) {
+          console.warn(`[OCR RETRY] OCR service returned ${response.status}. Retrying in 3s (attempt ${attempt}/${maxAttempts})...`);
+          await new Promise((r) => setTimeout(r, 3000));
+          continue;
+        }
+
+        throw new Error(`OCR service HTTP ${response.status}: ${detail}`);
       }
-      throw new Error(`OCR service HTTP ${response.status}: ${detail}`);
-    }
 
-    return await response.json();
-  } catch (error) {
-    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
-      throw new Error(
-        `OCR request timed out after ${env.OCR_TIMEOUT_MS}ms. The image may be too large or complex.`
-      );
+      return await response.json();
+    } catch (error) {
+      lastError = error;
+      if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+        throw new Error(
+          `OCR request timed out after ${env.OCR_TIMEOUT_MS}ms. The image may be too large or the service is waking up.`
+        );
+      }
+      if (error.cause?.code === 'ECONNREFUSED' || error.message.includes('fetch failed')) {
+        if (attempt < maxAttempts) {
+          console.warn(`[OCR RETRY] Connection failed. Retrying in 3s (attempt ${attempt}/${maxAttempts})...`);
+          await new Promise((r) => setTimeout(r, 3000));
+          continue;
+        }
+        throw new Error(
+          `OCR service unreachable at ${env.OCR_SERVICE_URL}. Ensure the Python FastAPI service is running.`
+        );
+      }
+      throw error;
     }
-    if (error.cause?.code === 'ECONNREFUSED' || error.message.includes('fetch failed')) {
-      throw new Error(
-        `OCR service unreachable at ${env.OCR_SERVICE_URL}. Ensure the Python FastAPI service is running.`
-      );
-    }
-    throw error;
   }
+
+  throw lastError;
 }
