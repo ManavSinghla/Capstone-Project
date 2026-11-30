@@ -1,11 +1,24 @@
 {
   "include": ["ocr-service"],
-  "exclude": ["**/node_modules", "**/.git", "**/__pycache__", "legal-metrology-ocr"],
-  "extraPaths": ["ocr-service"],
+  "exclude": [
+    "**/node_modules",
+    "**/.git",
+    "**/__pycache__",
+    "legal-metrology-ocr",
+    "**/ocr-service/.venv"
+  ],
+  "extraPaths": [
+    "ocr-service",
+    "ocr-service/.venv/lib/python3.9/site-packages"
+  ],
+  "venvPath": "ocr-service",
+  "venv": ".venv",
+  "reportMissingImports": "none",
+  "reportMissingTypeStubs": false,
   "executionEnvironments": [
     {
       "root": "ocr-service",
-      "extraPaths": ["."]
+      "extraPaths": [".", ".venv/lib/python3.9/site-packages"]
     }
   ]
 }
