@@ -12,12 +12,17 @@ const rawEnvUrl = import.meta.env.VITE_API_URL ? String(import.meta.env.VITE_API
 
 function resolveApiBaseUrl() {
   if (rawEnvUrl) {
-    return rawEnvUrl.replace(/\/+$/, '');
+    const trimmed = rawEnvUrl.replace(/\/+$/, '');
+    if (trimmed.endsWith('/api/v1')) {
+      return trimmed;
+    }
+    if (trimmed.endsWith('/api')) {
+      return `${trimmed}/v1`;
+    }
+    return `${trimmed}/api/v1`;
   }
-  if (import.meta.env.DEV) {
-    return '/api/v1';
-  }
-  return '';
+  // Fall back to '/api/v1', which is proxied by Vite in dev and by vercel.json in production.
+  return '/api/v1';
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
