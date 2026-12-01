@@ -63,7 +63,7 @@ def detect_aruco_scale(
                     int(np.max(xs) - np.min(xs)),
                     int(np.max(ys) - np.min(ys)),
                 ]
-                return avg_side_px / float(marker_size_mm), bbox
+                return avg_side_px / marker_size_mm, bbox
 
     return None, None
 
@@ -133,7 +133,7 @@ def detect_package_contour_scale(
             px_per_mm = bh / height_mm
 
         if px_per_mm > 0.2:
-            return float(px_per_mm), [int(x), int(y), int(bw), int(bh)]
+            return px_per_mm, [x, y, bw, bh]
 
     return None, None
 
@@ -216,7 +216,7 @@ def calibrate_and_measure_fonts(
     is_calibrated = px_per_mm_scaled is not None and px_per_mm_scaled > 0
     px_per_mm_orig = (px_per_mm_scaled / sf) if is_calibrated else None
     ref_bbox_orig = (
-        [int(round(v / sf)) for v in ref_bbox_scaled]
+        [round(v / sf) for v in ref_bbox_scaled]
         if ref_bbox_scaled is not None
         else None
     )
@@ -227,10 +227,10 @@ def calibrate_and_measure_fonts(
     for b in text_blocks:
         # Project original bbox back onto scaled gray image for fast glyph stroke measurement
         scaled_bbox = {
-            "x_min": int(round(b.bounding_box.x_min * sf)),
-            "y_min": int(round(b.bounding_box.y_min * sf)),
-            "x_max": int(round(b.bounding_box.x_max * sf)),
-            "y_max": int(round(b.bounding_box.y_max * sf)),
+            "x_min": round(b.bounding_box.x_min * sf),
+            "y_min": round(b.bounding_box.y_min * sf),
+            "x_max": round(b.bounding_box.x_max * sf),
+            "y_max": round(b.bounding_box.y_max * sf),
         }
         glyph_px_scaled = measure_glyph_stroke_height_px(gray, scaled_bbox)
         glyph_px_orig = round(glyph_px_scaled / sf, 1)
