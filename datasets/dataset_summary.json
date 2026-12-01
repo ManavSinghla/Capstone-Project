@@ -1,0 +1,50 @@
+{
+  "seed": 42,
+  "source_datasets": [
+    {
+      "name": "FoodIntake/openfoodfacts_package_weights",
+      "rows_fetched": 400,
+      "usage": "Real packaged product names, brands, categories, and weight/volume quantities"
+    },
+    {
+      "name": "jason1966/PromptCloudHQ_flipkart-products",
+      "rows_fetched": 300,
+      "usage": "Real Indian retail product listings, INR retail prices, and Indian brand metadata"
+    },
+    {
+      "name": "openfoodfacts/product-database",
+      "rows_fetched": 200,
+      "usage": "Real generic commodity names, manufacturing places, and country of origin values"
+    }
+  ],
+  "declaration_dataset": {
+    "total_samples": 4700,
+    "splits": {
+      "train": 3290,
+      "val": 702,
+      "test": 708
+    },
+    "num_classes": 10,
+    "class_distribution": {
+      "GENERIC_NAME": 450,
+      "UNIT_SALE_PRICE": 450,
+      "CUSTOMER_CARE": 450,
+      "EXPIRY_DATE": 450,
+      "MRP": 500,
+      "OTHER_NOISE": 550,
+      "MFG_DATE": 450,
+      "NET_QUANTITY": 500,
+      "COUNTRY_OF_ORIGIN": 400,
+      "MANUFACTURER": 500
+    }
+  },
+  "dark_pattern_dataset": {
+    "total_samples": 2100,
+    "splits": {
+      "train": 1469,
+      "val": 314,
+      "test": 317
+    },
+    "num_classes": 3
+  }
+}

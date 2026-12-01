@@ -9,11 +9,14 @@ backend/node_modules/
 backend/.prisma/
 backend/storage/uploads/
 
-# === Python OCR Service =======================================================
+# === Python OCR Service & ML Training =========================================
 ocr-service/__pycache__/
 ocr-service/**/__pycache__/
 ocr-service/.venv/
 ocr-service/venv/
+ml/.venv/
+ml/__pycache__/
+**/__pycache__/
 ocr-service/*.egg-info/
 ocr-service/.pytest_cache/
 ocr-service/.mypy_cache/

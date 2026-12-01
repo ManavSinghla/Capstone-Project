@@ -1,0 +1,355 @@
+{
+  "pipeline_name": "Neuro-Symbolic Legal Metrology Compliance Engine",
+  "datasets": {
+    "seed": 42,
+    "source_datasets": [
+      {
+        "name": "FoodIntake/openfoodfacts_package_weights",
+        "rows_fetched": 400,
+        "usage": "Real packaged product names, brands, categories, and weight/volume quantities"
+      },
+      {
+        "name": "jason1966/PromptCloudHQ_flipkart-products",
+        "rows_fetched": 300,
+        "usage": "Real Indian retail product listings, INR retail prices, and Indian brand metadata"
+      },
+      {
+        "name": "openfoodfacts/product-database",
+        "rows_fetched": 200,
+        "usage": "Real generic commodity names, manufacturing places, and country of origin values"
+      }
+    ],
+    "declaration_dataset": {
+      "total_samples": 4700,
+      "splits": {
+        "train": 3290,
+        "val": 702,
+        "test": 708
+      },
+      "num_classes": 10,
+      "class_distribution": {
+        "GENERIC_NAME": 450,
+        "UNIT_SALE_PRICE": 450,
+        "CUSTOMER_CARE": 450,
+        "EXPIRY_DATE": 450,
+        "MRP": 500,
+        "OTHER_NOISE": 550,
+        "MFG_DATE": 450,
+        "NET_QUANTITY": 500,
+        "COUNTRY_OF_ORIGIN": 400,
+        "MANUFACTURER": 500
+      }
+    },
+    "dark_pattern_dataset": {
+      "total_samples": 2100,
+      "splits": {
+        "train": 1469,
+        "val": 314,
+        "test": 317
+      },
+      "num_classes": 3
+    }
+  },
+  "models": {
+    "declaration_classifier": {
+      "model_type": "TfidfFeatureUnion(Word[1,2]+CharWB[3,5]) + Calibrated LogisticRegression",
+      "num_classes": 10,
+      "classes": [
+        "COUNTRY_OF_ORIGIN",
+        "CUSTOMER_CARE",
+        "EXPIRY_DATE",
+        "GENERIC_NAME",
+        "MANUFACTURER",
+        "MFG_DATE",
+        "MRP",
+        "NET_QUANTITY",
+        "OTHER_NOISE",
+        "UNIT_SALE_PRICE"
+      ],
+      "cv_5fold_macro_f1_mean": 0.9964,
+      "cv_5fold_macro_f1_std": 0.0037,
+      "val_accuracy": 0.9957,
+      "val_macro_f1": 0.9956,
+      "test_metrics": {
+        "ml_accuracy": 0.9958,
+        "ml_macro_f1": 0.9958,
+        "ml_weighted_f1": 0.9958,
+        "regex_baseline_accuracy": 0.7316,
+        "regex_baseline_macro_f1": 0.7656,
+        "hybrid_accuracy": 0.9605,
+        "hybrid_macro_f1": 0.9629,
+        "noisy_ocr_subset_count": 238,
+        "noisy_regex_macro_f1": 0.7102,
+        "noisy_ml_macro_f1": 0.9915
+      },
+      "per_class_report": {
+        "COUNTRY_OF_ORIGIN": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 60
+        },
+        "CUSTOMER_CARE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 68
+        },
+        "EXPIRY_DATE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 68
+        },
+        "GENERIC_NAME": {
+          "precision": 0.9714,
+          "recall": 1.0,
+          "f1_score": 0.9855,
+          "support": 68
+        },
+        "MANUFACTURER": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 75
+        },
+        "MFG_DATE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 68
+        },
+        "MRP": {
+          "precision": 1.0,
+          "recall": 0.9733,
+          "f1_score": 0.9865,
+          "support": 75
+        },
+        "NET_QUANTITY": {
+          "precision": 1.0,
+          "recall": 0.9867,
+          "f1_score": 0.9933,
+          "support": 75
+        },
+        "OTHER_NOISE": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 83
+        },
+        "UNIT_SALE_PRICE": {
+          "precision": 0.9855,
+          "recall": 1.0,
+          "f1_score": 0.9927,
+          "support": 68
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "COUNTRY_OF_ORIGIN",
+          "CUSTOMER_CARE",
+          "EXPIRY_DATE",
+          "GENERIC_NAME",
+          "MANUFACTURER",
+          "MFG_DATE",
+          "MRP",
+          "NET_QUANTITY",
+          "OTHER_NOISE",
+          "UNIT_SALE_PRICE"
+        ],
+        "matrix": [
+          [
+            60,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            68,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            68,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            68,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            75,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            68,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            73,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            74,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            83,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            68
+          ]
+        ]
+      }
+    },
+    "dark_pattern_prominence_scorer": {
+      "model_type": "StandardScaler + 2-Layer ReLU MLP (32 -> 16 -> 3)",
+      "features": [
+        "font_ratio_vs_title",
+        "rule7_min_height_ratio",
+        "ocr_confidence",
+        "edge_proximity_score",
+        "bbox_area_fraction",
+        "blur_score_norm",
+        "glare_percentage_norm",
+        "is_critical_economic_field",
+        "has_tax_clause",
+        "text_density"
+      ],
+      "classes": [
+        "CLEAR_PROMINENT",
+        "LOW_PROMINENCE_WARNING",
+        "DECEPTIVE_DARK_PATTERN"
+      ],
+      "cv_5fold_macro_f1_mean": 0.9845,
+      "cv_5fold_macro_f1_std": 0.008,
+      "val_accuracy": 0.9745,
+      "val_macro_f1": 0.9654,
+      "test_accuracy": 0.9937,
+      "test_macro_f1": 0.9915,
+      "per_class_report": {
+        "CLEAR_PROMINENT": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 161
+        },
+        "LOW_PROMINENCE_WARNING": {
+          "precision": 1.0,
+          "recall": 0.9744,
+          "f1_score": 0.987,
+          "support": 78
+        },
+        "DECEPTIVE_DARK_PATTERN": {
+          "precision": 0.975,
+          "recall": 1.0,
+          "f1_score": 0.9873,
+          "support": 78
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "CLEAR_PROMINENT",
+          "LOW_PROMINENCE_WARNING",
+          "DECEPTIVE_DARK_PATTERN"
+        ],
+        "matrix": [
+          [
+            161,
+            0,
+            0
+          ],
+          [
+            0,
+            76,
+            2
+          ],
+          [
+            0,
+            0,
+            78
+          ]
+        ]
+      }
+    }
+  }
+}

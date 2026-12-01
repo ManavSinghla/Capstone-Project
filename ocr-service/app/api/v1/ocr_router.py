@@ -15,14 +15,24 @@ import time
 import cv2
 import numpy as np
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
-from app.schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType
+from app.schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType, MlAnalysisSummary
 from app.preprocessing.quality_checker import assess_quality
 from app.preprocessing.image_cleaner import preprocess, resize_if_needed
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
+from app.ml.inference import analyze_text_blocks, get_evaluation_report
 
 router = APIRouter()
 logger = logging.getLogger("ocr_service")
+
+
+@router.get("/model-metrics")
+def model_metrics():
+    """Return verified dataset composition and ML evaluation benchmarks."""
+    return {
+        "success": True,
+        **get_evaluation_report(),
+    }
 
 
 @router.post("/process-image", response_model=OcrResponse)
@@ -99,10 +109,22 @@ async def process_image(
             if b.estimated_font_height_px:
                 b.estimated_font_height_px = round(b.estimated_font_height_px * inv, 1)
 
+    # Run trained ML declaration classifier & dark-pattern prominence scorer
+    enrichments, ml_summary = analyze_text_blocks(
+        text_blocks=text_blocks,
+        image_width=w,
+        image_height=h,
+        blur_score=quality["blur_score"],
+        glare_percentage=quality.get("glare_percentage") or 0.0,
+    )
+    enriched_blocks = [
+        b.model_copy(update=enrich) for b, enrich in zip(text_blocks, enrichments)
+    ]
+
     is_mock = isinstance(engine, MockOCREngine) or bool(getattr(request.app.state, "is_mock", False))
     engine_name = getattr(request.app.state, "engine_name", "mock" if is_mock else "paddleocr")
 
-    full_text = "\n".join(b.text for b in text_blocks)
+    full_text = "\n".join(b.text for b in enriched_blocks)
     elapsed_ms = int(time.time() * 1000) - start_ms
 
     return OcrResponse(
@@ -118,6 +140,7 @@ async def process_image(
             is_blurry=quality["is_blurry"],
             glare_percentage=quality["glare_percentage"],
         ),
-        text_blocks=text_blocks,
+        text_blocks=enriched_blocks,
         full_extracted_text=full_text,
+        ml_analysis=MlAnalysisSummary(**ml_summary),
     )

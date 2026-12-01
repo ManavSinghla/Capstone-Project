@@ -7,6 +7,8 @@ import ComplianceScorecard from './components/ComplianceScorecard';
 import QualityBanner from './components/QualityBanner';
 import SlackFillCard from './components/SlackFillCard';
 import PenaltyNoticeModal from './components/PenaltyNoticeModal';
+import MLInsightsCard from './components/MLInsightsCard';
+import MLBenchmarkModal from './components/MLBenchmarkModal';
 import { PRESETS, calculateClientPdpArea } from './services/clientComplianceEngine';
 import {
   evaluatePreset,
@@ -51,7 +53,9 @@ export default function App() {
   const [overallStatus, setOverallStatus] = useState('IDLE');
   const [slackFill, setSlackFill] = useState(null);
   const [penaltyInfo, setPenaltyInfo] = useState(null);
+  const [mlAnalysis, setMlAnalysis] = useState(null);
   const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
+  const [isMlModalOpen, setIsMlModalOpen] = useState(false);
 
   // UI & Error State
   const [selectedBlockId, setSelectedBlockId] = useState(null);
@@ -177,6 +181,7 @@ export default function App() {
       setOverallStatus(res.overallStatus || 'NEEDS_REVIEW');
       setSlackFill(res.slackFill || null);
       setPenaltyInfo(res.penaltyInfo || null);
+      setMlAnalysis(res.mlAnalysis || null);
     } catch (err) {
       if (seq !== evalSeqRef.current) return;
       setDeclarations({});
@@ -223,6 +228,7 @@ export default function App() {
     setOverallStatus('IDLE');
     setSlackFill(null);
     setPenaltyInfo(null);
+    setMlAnalysis(null);
     setIsPenaltyModalOpen(false);
     setOcrError(null);
     setBackendError(null);
@@ -313,6 +319,7 @@ export default function App() {
     setOverallStatus(result.overallStatus || 'NEEDS_REVIEW');
     setSlackFill(result.slackFill || null);
     setPenaltyInfo(result.penaltyInfo || null);
+    setMlAnalysis(result.mlAnalysis || null);
     setQuality(result.quality || null);
     setImageDimensions(result.imageDimensions || null);
     setOcrError(null);
@@ -344,6 +351,7 @@ export default function App() {
     setOverallStatus('IDLE');
     setSlackFill(null);
     setPenaltyInfo(null);
+    setMlAnalysis(null);
     setIsPenaltyModalOpen(false);
     setOcrError(null);
     setBackendError(null);
@@ -468,6 +476,7 @@ export default function App() {
         onExportPdf={handleExportPdf}
         isExportingPdf={isExportingPdf}
         canExportPdf={canExportPdf}
+        onOpenMlModal={() => setIsMlModalOpen(true)}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col gap-4 sm:gap-5">
@@ -511,6 +520,13 @@ export default function App() {
 
             {slackFill && <SlackFillCard slackFill={slackFill} />}
 
+            {mlAnalysis && (
+              <MLInsightsCard
+                mlAnalysis={mlAnalysis}
+                onOpenBenchmarks={() => setIsMlModalOpen(true)}
+              />
+            )}
+
             <ComplianceScorecard
               evaluations={evaluations}
               overallStatus={overallStatus}
@@ -542,6 +558,11 @@ export default function App() {
         penaltyInfo={penaltyInfo}
         productName={productName}
         inspectionId={activeInspectionId || 'LIVE-INSP'}
+      />
+
+      <MLBenchmarkModal
+        isOpen={isMlModalOpen}
+        onClose={() => setIsMlModalOpen(false)}
       />
 
       <footer className="bg-white border-t border-slate-200 py-3.5 px-4 sm:px-6 text-center text-[11px] sm:text-xs text-slate-500">

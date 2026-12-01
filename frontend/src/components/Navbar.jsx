@@ -12,6 +12,7 @@ export default function Navbar({
   onExportPdf,
   isExportingPdf,
   canExportPdf,
+  onOpenMlModal,
 }) {
   const getStatusBadge = () => {
     switch (overallStatus) {
@@ -119,6 +120,17 @@ export default function Navbar({
 
             <div className="flex items-center gap-2 shrink-0">
               {getStatusBadge()}
+
+              {onOpenMlModal && (
+                <button
+                  type="button"
+                  onClick={onOpenMlModal}
+                  title="View training datasets, Regex vs ML ablation study, and model metrics"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition-all cursor-pointer min-h-[30px]"
+                >
+                  <span>ML & Dataset</span>
+                </button>
+              )}
 
               {onExportPdf && (
                 <button

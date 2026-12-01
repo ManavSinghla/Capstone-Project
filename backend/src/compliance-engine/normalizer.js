@@ -406,6 +406,7 @@ export function parseBlock(block) {
       fieldName: 'customer_care',
       parsed: {
         ...base,
+        extractionSource: 'REGEX',
         normalizedValue: {
           phone: phone ? phone[0] : null,
           email: email ? email[0] : null,
@@ -413,6 +414,175 @@ export function parseBlock(block) {
         },
       },
     };
+  }
+
+  // 10. Neuro-Symbolic ML Hybrid Recovery:
+  // When explicit regex prefixes are missing or OCR-corrupted, use the trained
+  // TF-IDF + LogisticRegression classifier prediction (ml_prediction) when confident.
+  const mlField = block.ml_prediction;
+  const mlConf = Number(block.ml_confidence ?? 0);
+  if (mlField && mlField !== 'OTHER_NOISE' && mlConf >= 0.65) {
+    const hybridBase = {
+      ...base,
+      extractionSource: 'ML_HYBRID',
+      mlConfidence: mlConf,
+      confidence: Math.min(Number(confidence ?? 0), mlConf),
+    };
+
+    if (mlField === 'MRP') {
+      const numMatch = text.match(/(?:rs\.?|₹|inr)?\s*([\d,]+(?:\.\d{1,2})?)/i);
+      const inclTaxes = /incl(?:usive)?\.?\s*(?:of\s+)?all\s+tax/i.test(text);
+      if (numMatch) {
+        return {
+          fieldName: 'mrp',
+          parsed: {
+            ...hybridBase,
+            normalizedValue: {
+              amount: parseFloat(numMatch[1].replace(/,/g, '')),
+              currency: 'INR',
+              inclTaxes,
+            },
+          },
+        };
+      }
+    }
+
+    if (mlField === 'NET_QUANTITY') {
+      const qMatch = text.match(NET_QTY_SHORT_PATTERN) || text.match(/([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|ml|cm|mm|m|oz|lb|nos?|pcs|units?)\b/i);
+      if (qMatch) {
+        const unit = normalizeUnit(qMatch[2]);
+        return {
+          fieldName: 'net_quantity',
+          parsed: {
+            ...hybridBase,
+            normalizedValue: {
+              magnitude: parseFloat(qMatch[1].replace(/,/g, '')),
+              unit,
+              isStandardUnit: ['g', 'kg', 'ml', 'l', 'm', 'cm', 'number'].includes(unit),
+            },
+          },
+        };
+      }
+    }
+
+    if (mlField === 'UNIT_SALE_PRICE') {
+      const uMatch = text.match(/([\d,]+(?:\.\d{1,4})?)\s*(?:\/|per\s+)\s*(g|kg|ml|l|cm|m|unit|units|nos?|pcs)\b/i);
+      if (uMatch) {
+        const rawUnit = uMatch[2].toLowerCase();
+        return {
+          fieldName: 'unit_sale_price',
+          parsed: {
+            ...hybridBase,
+            normalizedValue: {
+              amount: parseFloat(uMatch[1].replace(/,/g, '')),
+              baseUnit: normalizeUnit(rawUnit),
+              rawUnit,
+              currency: 'INR',
+            },
+          },
+        };
+      }
+    }
+
+    if (mlField === 'MANUFACTURER') {
+      const fullText = text.trim();
+      let detectedState = null;
+      for (const state of INDIAN_STATES) {
+        if (new RegExp(`\\b${state}\\b`, 'i').test(fullText)) {
+          detectedState = state;
+          break;
+        }
+      }
+      const pMatch = fullText.match(INDIAN_PINCODE_PATTERN);
+      const pincode = pMatch ? pMatch[1].replace(/\s/g, '') : null;
+      return {
+        fieldName: 'manufacturer',
+        parsed: {
+          ...hybridBase,
+          normalizedValue: {
+            role: /imported/i.test(fullText) ? 'importer' : 'manufacturer',
+            name: fullText.split(',')[0].trim(),
+            address: fullText,
+            pincode,
+            state: detectedState,
+            hasPincode: Boolean(pincode),
+          },
+        },
+      };
+    }
+
+    if (mlField === 'GENERIC_NAME' && text.trim().length >= 3) {
+      return {
+        fieldName: 'generic_name',
+        parsed: {
+          ...hybridBase,
+          normalizedValue: {
+            name: text.trim(),
+          },
+        },
+      };
+    }
+
+    if (mlField === 'COUNTRY_OF_ORIGIN') {
+      const cleaned = text.replace(/^(?:country\s+of\s+origin|made\s+in|product\s+of|origin)\s*:?\s*/i, '').trim();
+      if (cleaned.length >= 3) {
+        return {
+          fieldName: 'country_of_origin',
+          parsed: {
+            ...hybridBase,
+            normalizedValue: {
+              country: cleaned,
+              isDomestic: /^india$/i.test(cleaned),
+            },
+          },
+        };
+      }
+    }
+
+    if (mlField === 'MFG_DATE') {
+      const dm = text.match(/(?:(\d{1,2})[\/\-])?(\d{1,2})[\/\-](\d{2,4})/);
+      if (dm) {
+        const month = parseInt(dm[2], 10);
+        const year = normalizeYear(dm[3]);
+        if (month >= 1 && month <= 12) {
+          return {
+            fieldName: 'mfg_date',
+            parsed: {
+              ...hybridBase,
+              normalizedValue: {
+                day: dm[1] ? parseInt(dm[1], 10) : null,
+                month,
+                year,
+                formatted: `${String(month).padStart(2, '0')}/${year}`,
+              },
+            },
+          };
+        }
+      }
+    }
+
+    if (mlField === 'EXPIRY_DATE') {
+      const dm = text.match(/(?:(\d{1,2})[\/\-])?(\d{1,2})[\/\-](\d{2,4})/);
+      if (dm) {
+        const month = parseInt(dm[2], 10);
+        const year = normalizeYear(dm[3]);
+        if (month >= 1 && month <= 12) {
+          return {
+            fieldName: 'expiry_date',
+            parsed: {
+              ...hybridBase,
+              normalizedValue: {
+                day: dm[1] ? parseInt(dm[1], 10) : null,
+                month,
+                year,
+                isDuration: false,
+                formatted: `${String(month).padStart(2, '0')}/${year}`,
+              },
+            },
+          };
+        }
+      }
+    }
   }
 
   return null;

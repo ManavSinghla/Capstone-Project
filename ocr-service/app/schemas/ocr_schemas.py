@@ -32,6 +32,20 @@ class TextBlock(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     bounding_box: BoundingBox
     estimated_font_height_px: Optional[float] = None
+    ml_prediction: Optional[str] = None
+    ml_confidence: Optional[float] = None
+    prominence_risk: Optional[str] = None
+    prominence_risk_score: Optional[float] = None
+
+
+class MlAnalysisSummary(BaseModel):
+    classifier_model: str
+    dark_pattern_model: str
+    blocks_classified: int
+    predicted_fields: dict[str, int]
+    dark_pattern_score: float
+    dark_pattern_risk: str
+    prominence_warnings: list[str]
 
 
 class ImageMetadata(BaseModel):
@@ -51,3 +65,4 @@ class OcrResponse(BaseModel):
     image_metadata: ImageMetadata
     text_blocks: list[TextBlock]
     full_extracted_text: str
+    ml_analysis: Optional[MlAnalysisSummary] = None

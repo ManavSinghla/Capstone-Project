@@ -211,3 +211,7 @@ export function generatePdfReport(payload) {
     timeoutMs: 30000,
   });
 }
+
+export function fetchMlMetrics() {
+  return apiRequest('/ml/metrics', { timeoutMs: 15000 });
+}
