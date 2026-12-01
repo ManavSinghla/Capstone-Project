@@ -102,4 +102,43 @@ describe('Neuro-Symbolic ML Hybrid Normalization & API', () => {
     assert.ok(body.models.declaration_classifier.test_metrics.ml_macro_f1 > 0.9);
     assert.ok(body.models.dark_pattern_prominence_scorer.test_macro_f1 > 0.9);
   });
+
+  test('Rule 7 Table-I evaluates calibrated mm font height when fontCalibration context is provided', () => {
+    const resFail = runComplianceCheck({
+      declarations: {},
+      pdpAreaSqCm: 150, // requires >= 2.5 mm
+      ruleVersions: DEFAULT_RULES,
+      context: {
+        minObservedFontHeightMm: 1.65,
+        fontCalibration: {
+          is_calibrated: true,
+          calibration_method: 'ARUCO_MARKER',
+          pixels_per_mm: 5.2,
+          min_statutory_font_mm: 1.65,
+        },
+      },
+    });
+    const r7Fail = resFail.evaluations.find((e) => e.ruleCode === 'RULE_7_FONT_SIZE');
+    assert.strictEqual(r7Fail.status, 'NON_COMPLIANT');
+    assert.strictEqual(r7Fail.metadata.calibrationMethod, 'ARUCO_MARKER');
+    assert.strictEqual(r7Fail.metadata.observedMm, 1.65);
+
+    const resPass = runComplianceCheck({
+      declarations: {},
+      pdpAreaSqCm: 150,
+      ruleVersions: DEFAULT_RULES,
+      context: {
+        minObservedFontHeightMm: 3.1,
+        fontCalibration: {
+          is_calibrated: true,
+          calibration_method: 'PACKAGE_CONTOUR',
+          pixels_per_mm: 4.0,
+          min_statutory_font_mm: 3.1,
+        },
+      },
+    });
+    const r7Pass = resPass.evaluations.find((e) => e.ruleCode === 'RULE_7_FONT_SIZE');
+    assert.strictEqual(r7Pass.status, 'COMPLIANT');
+    assert.strictEqual(r7Pass.metadata.calibrationMethod, 'PACKAGE_CONTOUR');
+  });
 });

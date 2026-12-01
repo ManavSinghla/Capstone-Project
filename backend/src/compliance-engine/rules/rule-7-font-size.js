@@ -58,7 +58,7 @@ export function evaluate(declarations, ruleVersion, context = {}) {
     };
   }
 
-  const { pdpAreaSqCm, minObservedFontHeightMm } = context;
+  const { pdpAreaSqCm, minObservedFontHeightMm, fontCalibration = null } = context;
 
   if (typeof pdpAreaSqCm !== 'number' || !Number.isFinite(pdpAreaSqCm) || pdpAreaSqCm <= 0) {
     return {
@@ -99,32 +99,42 @@ export function evaluate(declarations, ruleVersion, context = {}) {
   }
 
   if (minObservedFontHeightMm < requiredMm) {
+    const calNote = fontCalibration?.calibration_method
+      ? ` [Calibrated via ${fontCalibration.calibration_method} @ ${fontCalibration.pixels_per_mm} px/mm]`
+      : '';
     return {
       status: RuleStatus.NON_COMPLIANT,
       explanation:
         `PDP area ${pdpAreaSqCm.toFixed(2)} cm² requires minimum font height of ${requiredMm.toFixed(1)} mm (Table-I). ` +
-        `Measured minimum height: ${minObservedFontHeightMm.toFixed(2)} mm. Fails Rule 7.`,
+        `Measured minimum height: ${minObservedFontHeightMm.toFixed(2)} mm.${calNote} Fails Rule 7.`,
       evidenceSnippet: `Required: >= ${requiredMm.toFixed(1)} mm | Measured: ${minObservedFontHeightMm.toFixed(2)} mm`,
       metadata: {
         pdpAreaSqCm,
         requiredMm,
         observedMm: minObservedFontHeightMm,
         measurementStatus: 'MEASURED',
+        calibrationMethod: fontCalibration?.calibration_method || 'MANUAL',
+        pixelsPerMm: fontCalibration?.pixels_per_mm || null,
       },
     };
   }
 
+  const calNote = fontCalibration?.calibration_method
+    ? ` [Calibrated via ${fontCalibration.calibration_method} @ ${fontCalibration.pixels_per_mm} px/mm]`
+    : '';
   return {
     status: RuleStatus.COMPLIANT,
     explanation:
       `PDP area ${pdpAreaSqCm.toFixed(2)} cm² — required minimum: ${requiredMm.toFixed(1)} mm; ` +
-      `measured minimum: ${minObservedFontHeightMm.toFixed(2)} mm. Passes Rule 7 Table-I.`,
+      `measured minimum: ${minObservedFontHeightMm.toFixed(2)} mm.${calNote} Passes Rule 7 Table-I.`,
     evidenceSnippet: `Required: >= ${requiredMm.toFixed(1)} mm | Measured: ${minObservedFontHeightMm.toFixed(2)} mm`,
     metadata: {
       pdpAreaSqCm,
       requiredMm,
       observedMm: minObservedFontHeightMm,
       measurementStatus: 'MEASURED',
+      calibrationMethod: fontCalibration?.calibration_method || 'MANUAL',
+      pixelsPerMm: fontCalibration?.pixels_per_mm || null,
     },
   };
 }

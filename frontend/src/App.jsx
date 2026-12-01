@@ -9,6 +9,7 @@ import SlackFillCard from './components/SlackFillCard';
 import PenaltyNoticeModal from './components/PenaltyNoticeModal';
 import MLInsightsCard from './components/MLInsightsCard';
 import MLBenchmarkModal from './components/MLBenchmarkModal';
+import FontCalibrationCard from './components/FontCalibrationCard';
 import { PRESETS, calculateClientPdpArea } from './services/clientComplianceEngine';
 import {
   evaluatePreset,
@@ -54,6 +55,7 @@ export default function App() {
   const [slackFill, setSlackFill] = useState(null);
   const [penaltyInfo, setPenaltyInfo] = useState(null);
   const [mlAnalysis, setMlAnalysis] = useState(null);
+  const [fontCalibration, setFontCalibration] = useState(null);
   const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
   const [isMlModalOpen, setIsMlModalOpen] = useState(false);
 
@@ -91,7 +93,7 @@ export default function App() {
 
   // Authoritative Backend Re-evaluation Runner (sequence-guarded against stale races)
   const runAuthoritativeEvaluation = useCallback(
-    async (updatedDeclarations, updatedShape, updatedDims) => {
+    async (updatedDeclarations, updatedShape, updatedDims, activeCalibration = fontCalibration) => {
       const dimErr = validateDimensionsClient(updatedShape, updatedDims);
       setDimensionError(dimErr);
       if (dimErr) {
@@ -104,11 +106,18 @@ export default function App() {
       setBackendError(null);
 
       try {
+        const minObservedFontHeightMm = activeCalibration?.is_calibrated
+          ? activeCalibration.min_statutory_font_mm
+          : null;
         const res = await liveReEvaluate({
           declarations: updatedDeclarations,
           packageShape: updatedShape,
           dimensions: updatedDims,
           pdpAreaSqCm: pdpArea,
+          context: {
+            minObservedFontHeightMm,
+            fontCalibration: activeCalibration || null,
+          },
         });
         if (seq !== evalSeqRef.current) return; // Ignore stale response
         setEvaluations(res.evaluations || []);
@@ -129,7 +138,7 @@ export default function App() {
         }
       }
     },
-    []
+    [fontCalibration]
   );
 
   const scheduleEvaluation = useCallback(
@@ -182,6 +191,7 @@ export default function App() {
       setSlackFill(res.slackFill || null);
       setPenaltyInfo(res.penaltyInfo || null);
       setMlAnalysis(res.mlAnalysis || null);
+      setFontCalibration(res.fontCalibration || null);
     } catch (err) {
       if (seq !== evalSeqRef.current) return;
       setDeclarations({});
@@ -229,6 +239,7 @@ export default function App() {
     setSlackFill(null);
     setPenaltyInfo(null);
     setMlAnalysis(null);
+    setFontCalibration(null);
     setIsPenaltyModalOpen(false);
     setOcrError(null);
     setBackendError(null);
@@ -320,6 +331,7 @@ export default function App() {
     setSlackFill(result.slackFill || null);
     setPenaltyInfo(result.penaltyInfo || null);
     setMlAnalysis(result.mlAnalysis || null);
+    setFontCalibration(result.fontCalibration || null);
     setQuality(result.quality || null);
     setImageDimensions(result.imageDimensions || null);
     setOcrError(null);
@@ -352,6 +364,7 @@ export default function App() {
     setSlackFill(null);
     setPenaltyInfo(null);
     setMlAnalysis(null);
+    setFontCalibration(null);
     setIsPenaltyModalOpen(false);
     setOcrError(null);
     setBackendError(null);
@@ -519,6 +532,13 @@ export default function App() {
             />
 
             {slackFill && <SlackFillCard slackFill={slackFill} />}
+
+            {fontCalibration && (
+              <FontCalibrationCard
+                fontCalibration={fontCalibration}
+                rule7Evaluation={evaluations.find((e) => e.ruleCode === 'RULE_7_FONT_SIZE') || null}
+              />
+            )}
 
             {mlAnalysis && (
               <MLInsightsCard

@@ -32,10 +32,27 @@ class TextBlock(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     bounding_box: BoundingBox
     estimated_font_height_px: Optional[float] = None
+    measured_font_height_mm: Optional[float] = None
     ml_prediction: Optional[str] = None
     ml_confidence: Optional[float] = None
     prominence_risk: Optional[str] = None
     prominence_risk_score: Optional[float] = None
+
+
+class StatutoryFontMeasurement(BaseModel):
+    field: str
+    text: str
+    glyph_height_px: float
+    height_mm: float
+
+
+class FontCalibrationSummary(BaseModel):
+    is_calibrated: bool
+    calibration_method: str
+    pixels_per_mm: Optional[float] = None
+    reference_bbox_px: Optional[list[int]] = None
+    min_statutory_font_mm: Optional[float] = None
+    statutory_measurements: list[StatutoryFontMeasurement] = []
 
 
 class MlAnalysisSummary(BaseModel):
@@ -66,3 +83,4 @@ class OcrResponse(BaseModel):
     text_blocks: list[TextBlock]
     full_extracted_text: str
     ml_analysis: Optional[MlAnalysisSummary] = None
+    font_calibration: Optional[FontCalibrationSummary] = None

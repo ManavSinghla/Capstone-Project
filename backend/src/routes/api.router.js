@@ -650,6 +650,7 @@ const reEvaluateSchema = z.object({
   pdpAreaSqCm: z.number().finite().positive().optional(),
   context: z.object({
     minObservedFontHeightMm: z.number().finite().positive().nullable().optional(),
+    fontCalibration: z.any().nullable().optional(),
   }).optional(),
 });
 
@@ -707,6 +708,7 @@ function parseOcrPayload(ocrResult) {
     isMockOcr: Boolean(ocrResult.is_mock),
     ocrEngine: ocrResult.engine || (ocrResult.is_mock ? 'mock' : 'paddleocr'),
     mlAnalysis: ocrResult.ml_analysis || null,
+    fontCalibration: ocrResult.font_calibration || null,
     imageDimensions: (meta.width && meta.height) ? { width: meta.width, height: meta.height } : null,
     quality: {
       blurScore: meta.blur_score ?? 0,
@@ -925,7 +927,11 @@ router.post('/inspections/:id/process', async (req, res, next) => {
     const primaryImage = inspection.images[0];
     let parsedOcr;
     try {
-      const ocrResult = await sendImageToOcrService(primaryImage.filePath, primaryImage.panelType);
+      const ocrResult = await sendImageToOcrService(primaryImage.filePath, primaryImage.panelType, {
+        height_cm: inspection.dimensions?.height_cm,
+        width_cm: inspection.dimensions?.width_cm,
+        packageShape: inspection.packageShape,
+      });
       parsedOcr = parseOcrPayload(ocrResult);
     } catch (ocrErr) {
       console.error(`[OCR ERROR] Inspection ${inspection.inspectionId} OCR failed:`, ocrErr.message);
@@ -945,17 +951,23 @@ router.post('/inspections/:id/process', async (req, res, next) => {
       });
     }
 
+    const fontCalibration = parsedOcr.fontCalibration || null;
+    const minObservedFontHeightMm = fontCalibration?.is_calibrated
+      ? fontCalibration.min_statutory_font_mm
+      : null;
+
     const { declarations, evaluations, overallStatus } = runComplianceCheck({
       textBlocks: parsedOcr.textBlocks,
       pdpAreaSqCm: inspection.pdpAreaSqCm,
       ruleVersions: DEFAULT_RULES,
-      context: {},
+      context: { minObservedFontHeightMm, fontCalibration },
     });
 
     inspection.textBlocks = parsedOcr.textBlocks;
     inspection.quality = parsedOcr.quality;
     inspection.imageDimensions = parsedOcr.imageDimensions;
     inspection.mlAnalysis = parsedOcr.mlAnalysis;
+    inspection.fontCalibration = fontCalibration;
     inspection.declarations = declarations;
     inspection.evaluations = evaluations;
     inspection.overallStatus = overallStatus;
@@ -1050,7 +1062,13 @@ router.post(
 
         let parsedOcr;
         try {
-          const ocrResult = await sendImageToOcrService(storedPath, req.body.panelType || 'PDP');
+          const refMm = req.body.referenceMarkerMm ? Number(req.body.referenceMarkerMm) : undefined;
+          const ocrResult = await sendImageToOcrService(storedPath, req.body.panelType || 'PDP', {
+            height_cm: dimensions?.height_cm,
+            width_cm: dimensions?.width_cm,
+            packageShape,
+            referenceMarkerMm: Number.isFinite(refMm) && refMm > 0 ? refMm : undefined,
+          });
           parsedOcr = parseOcrPayload(ocrResult);
         } catch (ocrErr) {
           console.error(`[OCR ERROR] One-shot inspection ${inspectionId} OCR failed:`, ocrErr.message);
@@ -1087,11 +1105,16 @@ router.post(
           });
         }
 
+        const fontCalibration = parsedOcr.fontCalibration || null;
+        const minObservedFontHeightMm = fontCalibration?.is_calibrated
+          ? fontCalibration.min_statutory_font_mm
+          : null;
+
         const { declarations, evaluations, overallStatus } = runComplianceCheck({
           textBlocks: parsedOcr.textBlocks,
           pdpAreaSqCm,
           ruleVersions: DEFAULT_RULES,
-          context: {},
+          context: { minObservedFontHeightMm, fontCalibration },
         });
 
         const inspectionRecord = {
@@ -1107,6 +1130,7 @@ router.post(
           imageMetadata,
           imageDimensions: parsedOcr.imageDimensions,
           mlAnalysis: parsedOcr.mlAnalysis,
+          fontCalibration,
           images: [internalImageEntry],
           internalImagePath: storedPath,
           textBlocks: parsedOcr.textBlocks,
@@ -1246,11 +1270,17 @@ router.patch('/inspections/:id/declarations/:fieldName', (req, res) => {
   }
 
   // Re-evaluate immediately using authoritative engine
+  const minObservedFontHeightMm = record.fontCalibration?.is_calibrated
+    ? record.fontCalibration.min_statutory_font_mm
+    : null;
   const { evaluations, overallStatus } = runComplianceCheck({
     declarations: record.declarations,
     pdpAreaSqCm: record.pdpAreaSqCm,
     ruleVersions: DEFAULT_RULES,
-    context: {},
+    context: {
+      minObservedFontHeightMm,
+      fontCalibration: record.fontCalibration || null,
+    },
   });
 
   record.evaluations = evaluations;

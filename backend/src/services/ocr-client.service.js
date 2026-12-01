@@ -1,9 +1,9 @@
 /**
- * ocr-client.service.js - HTTP client communicating with Python FastAPI OCR service
- *
- * Uses native fetch (Node 18+) with streaming multipart FormData.
- * Keeps OCR service isolated: no shared disk mounts or external npm packages required.
- */
+* ocr-client.service.js - HTTP client communicating with Python FastAPI OCR service
+*
+* Uses native fetch (Node 18+) with streaming multipart FormData.
+* Keeps OCR service isolated: no shared disk mounts or external npm packages required.
+*/
 
 import fs from 'fs';
 import path from 'path';
@@ -16,7 +16,7 @@ import { env } from '../config/env.js';
  * @param {string} panelType - PanelType enum ('PDP', 'BACK', etc.)
  * @returns {Promise<Object>}
  */
-export async function sendImageToOcrService(filePath, panelType = 'PDP') {
+export async function sendImageToOcrService(filePath, panelType = 'PDP', calibrationOptions = {}) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`Image file not found at path: ${filePath}`);
   }
@@ -33,6 +33,18 @@ export async function sendImageToOcrService(filePath, panelType = 'PDP') {
     const formData = new FormData();
     formData.append('file', fileBlob, fileName);
     formData.append('panel_type', panelType);
+    if (calibrationOptions?.height_cm) {
+      formData.append('package_height_cm', String(calibrationOptions.height_cm));
+    }
+    if (calibrationOptions?.width_cm) {
+      formData.append('package_width_cm', String(calibrationOptions.width_cm));
+    }
+    if (calibrationOptions?.packageShape) {
+      formData.append('package_shape', String(calibrationOptions.packageShape));
+    }
+    if (calibrationOptions?.referenceMarkerMm) {
+      formData.append('reference_marker_mm', String(calibrationOptions.referenceMarkerMm));
+    }
 
     try {
       const response = await fetch(env.OCR_SERVICE_URL, {

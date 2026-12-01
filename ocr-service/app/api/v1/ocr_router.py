@@ -12,12 +12,14 @@ The concrete OCR engine is injected at startup via app state:
 
 import logging
 import time
+from typing import Optional
 import cv2
 import numpy as np
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
-from app.schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType, MlAnalysisSummary
+from app.schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType, MlAnalysisSummary, FontCalibrationSummary
 from app.preprocessing.quality_checker import assess_quality
 from app.preprocessing.image_cleaner import preprocess, resize_if_needed
+from app.preprocessing.font_calibrator import calibrate_and_measure_fonts
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
 from app.ml.inference import analyze_text_blocks, get_evaluation_report
@@ -41,6 +43,10 @@ async def process_image(
     file: UploadFile = File(...),
     panel_type: PanelType = Form(PanelType.PDP),
     enhance_resolution: bool = Form(False),
+    package_height_cm: Optional[float] = Form(None),
+    package_width_cm: Optional[float] = Form(None),
+    package_shape: str = Form("RECTANGULAR"),
+    reference_marker_mm: float = Form(20.0),
 ) -> OcrResponse:
     """
     Preprocess the uploaded image and run OCR text extraction.
@@ -121,6 +127,20 @@ async def process_image(
         b.model_copy(update=enrich) for b, enrich in zip(text_blocks, enrichments)
     ]
 
+    # Calibrate physical scale (ArUco marker or package contour) & measure glyph height in mm
+    font_updates, font_summary = calibrate_and_measure_fonts(
+        scaled_image=scaled_image,
+        scale_factor=scale,
+        text_blocks=enriched_blocks,
+        package_height_cm=package_height_cm,
+        package_width_cm=package_width_cm,
+        package_shape=package_shape,
+        reference_marker_mm=reference_marker_mm,
+    )
+    enriched_blocks = [
+        b.model_copy(update=upd) for b, upd in zip(enriched_blocks, font_updates)
+    ]
+
     is_mock = isinstance(engine, MockOCREngine) or bool(getattr(request.app.state, "is_mock", False))
     engine_name = getattr(request.app.state, "engine_name", "mock" if is_mock else "paddleocr")
 
@@ -143,4 +163,5 @@ async def process_image(
         text_blocks=enriched_blocks,
         full_extracted_text=full_text,
         ml_analysis=MlAnalysisSummary(**ml_summary),
+        font_calibration=FontCalibrationSummary(**font_summary),
     )
