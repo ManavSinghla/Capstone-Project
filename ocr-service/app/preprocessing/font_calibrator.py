@@ -147,10 +147,10 @@ def measure_glyph_stroke_height_px(
     connected-component glyph segmentation (falls back to 0.78 * box height).
     """
     img_h, img_w = gray_image.shape[:2]
-    x1 = max(0, min(img_w - 1, int(bbox["x_min"])))
-    y1 = max(0, min(img_h - 1, int(bbox["y_min"])))
-    x2 = max(x1 + 1, min(img_w, int(bbox["x_max"])))
-    y2 = max(y1 + 1, min(img_h, int(bbox["y_max"])))
+    x1 = max(0, min(img_w - 1, bbox["x_min"]))
+    y1 = max(0, min(img_h - 1, bbox["y_min"]))
+    x2 = max(x1 + 1, min(img_w, bbox["x_max"]))
+    y2 = max(y1 + 1, min(img_h, bbox["y_max"]))
 
     box_h = float(y2 - y1)
     roi = gray_image[y1:y2, x1:x2]
