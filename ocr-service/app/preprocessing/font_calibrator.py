@@ -96,11 +96,9 @@ def detect_package_contour_scale(
         return None, None
 
     contours = sorted(contours, key=cv2.contourArea, reverse=True)
-    target_ratio = (
-        float(package_height_cm) / float(package_width_cm)
-        if package_width_cm and package_width_cm > 0
-        else None
-    )
+    height_mm = float(package_height_cm) * 10.0
+    width_mm = float(package_width_cm) * 10.0 if (package_width_cm is not None and package_width_cm > 0) else None
+    target_ratio = (height_mm / width_mm) if width_mm is not None else None
 
     for cnt in contours[:6]:
         area = cv2.contourArea(cnt)
@@ -115,7 +113,7 @@ def detect_package_contour_scale(
             continue
 
         # Verify aspect ratio consistency when width is declared (allow rotated orientation)
-        if target_ratio is not None and bw > 0 and bh > 0:
+        if width_mm is not None and target_ratio is not None and bw > 0 and bh > 0:
             obs_ratio = bh / float(bw)
             direct_err = abs(obs_ratio - target_ratio) / max(obs_ratio, target_ratio)
             swapped_ratio = 1.0 / target_ratio
@@ -125,14 +123,14 @@ def detect_package_contour_scale(
 
             # Pick orientation matching declared height_cm vs width_cm
             if direct_err <= swapped_err:
-                px_per_mm_h = bh / (float(package_height_cm) * 10.0)
-                px_per_mm_w = bw / (float(package_width_cm) * 10.0)
+                px_per_mm_h = bh / height_mm
+                px_per_mm_w = bw / width_mm
                 px_per_mm = 0.5 * (px_per_mm_h + px_per_mm_w)
             else:
-                px_per_mm = bw / (float(package_height_cm) * 10.0)
+                px_per_mm = bw / height_mm
         else:
             # Cylindrical or height-only package: calibrate along vertical package axis
-            px_per_mm = bh / (float(package_height_cm) * 10.0)
+            px_per_mm = bh / height_mm
 
         if px_per_mm > 0.2:
             return float(px_per_mm), [int(x), int(y), int(bw), int(bh)]
