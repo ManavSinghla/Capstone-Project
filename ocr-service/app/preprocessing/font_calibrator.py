@@ -38,32 +38,52 @@ def detect_aruco_scale(
 ) -> tuple[Optional[float], Optional[list[int]]]:
     """
     Detect an ArUco fiducial marker to establish exact pixels-per-mm scale.
+    Compatible with both OpenCV >= 4.7 (ArucoDetector) and <= 4.6 (detectMarkers).
     Returns (pixels_per_mm, [x, y, w, h]) or (None, None).
     """
     if marker_size_mm <= 0 or not hasattr(cv2, "aruco"):
         return None, None
 
-    for dict_id in (cv2.aruco.DICT_4X4_50, cv2.aruco.DICT_5X5_50):
-        dictionary = cv2.aruco.getPredefinedDictionary(dict_id)
-        detector = cv2.aruco.ArucoDetector(dictionary, cv2.aruco.DetectorParameters())
-        corners, ids, _ = detector.detectMarkers(gray_image)
-        if ids is not None and len(corners) > 0:
-            pts = corners[0][0]  # shape (4, 2)
-            edge_lengths = [
-                float(np.linalg.norm(pts[i] - pts[(i + 1) % 4]))
-                for i in range(4)
-            ]
-            avg_side_px = float(np.mean(edge_lengths))
-            if avg_side_px >= 8.0:
-                xs = pts[:, 0]
-                ys = pts[:, 1]
-                bbox = [
-                    int(np.min(xs)),
-                    int(np.min(ys)),
-                    int(np.max(xs) - np.min(xs)),
-                    int(np.max(ys) - np.min(ys)),
+    try:
+        aruco = cv2.aruco
+        get_dict = getattr(aruco, "getPredefinedDictionary", None) or getattr(aruco, "Dictionary_get", None)
+        if get_dict is None:
+            return None, None
+
+        for dict_id in (aruco.DICT_4X4_50, aruco.DICT_5X5_50):
+            dictionary = get_dict(dict_id)
+            if hasattr(aruco, "ArucoDetector"):
+                detector = aruco.ArucoDetector(dictionary, aruco.DetectorParameters())
+                corners, ids, _ = detector.detectMarkers(gray_image)
+            elif hasattr(aruco, "detectMarkers"):
+                params = (
+                    aruco.DetectorParameters_create()
+                    if hasattr(aruco, "DetectorParameters_create")
+                    else aruco.DetectorParameters()
+                )
+                corners, ids, _ = aruco.detectMarkers(gray_image, dictionary, parameters=params)
+            else:
+                return None, None
+
+            if ids is not None and len(corners) > 0:
+                pts = corners[0][0]  # shape (4, 2)
+                edge_lengths = [
+                    float(np.linalg.norm(pts[i] - pts[(i + 1) % 4]))
+                    for i in range(4)
                 ]
-                return avg_side_px / marker_size_mm, bbox
+                avg_side_px = float(np.mean(edge_lengths))
+                if avg_side_px >= 8.0:
+                    xs = pts[:, 0]
+                    ys = pts[:, 1]
+                    bbox = [
+                        int(np.min(xs)),
+                        int(np.min(ys)),
+                        int(np.max(xs) - np.min(xs)),
+                        int(np.max(ys) - np.min(ys)),
+                    ]
+                    return avg_side_px / marker_size_mm, bbox
+    except Exception:
+        return None, None
 
     return None, None
 

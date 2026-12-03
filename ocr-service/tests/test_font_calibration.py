@@ -113,3 +113,25 @@ def test_ocr_endpoint_includes_font_calibration_field():
     body = resp.json()
     assert body["font_calibration"]["is_calibrated"] is True
     assert body["font_calibration"]["calibration_method"] == "ARUCO_MARKER"
+
+
+def test_aruco_legacy_opencv46_fallback(monkeypatch):
+    from types import SimpleNamespace
+    import app.preprocessing.font_calibrator as fc
+
+    legacy_aruco = SimpleNamespace(
+        DICT_4X4_50=0,
+        DICT_5X5_50=1,
+        getPredefinedDictionary=lambda _id: object(),
+        DetectorParameters_create=lambda: object(),
+        detectMarkers=lambda _img, _d, parameters=None: (
+            [np.array([[[10.0, 10.0], [50.0, 10.0], [50.0, 50.0], [10.0, 50.0]]], dtype=np.float32)],
+            np.array([[0]]),
+            None,
+        ),
+    )
+    monkeypatch.setattr(fc.cv2, "aruco", legacy_aruco)
+    gray = np.ones((100, 100), dtype=np.uint8) * 200
+    px_per_mm, bbox = fc.detect_aruco_scale(gray, marker_size_mm=20.0)
+    assert px_per_mm == 2.0
+    assert bbox == [10, 10, 40, 40]

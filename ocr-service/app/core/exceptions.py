@@ -2,8 +2,11 @@
 exceptions.py - Custom exception handlers for FastAPI
 """
 
+import logging
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger("ocr_service")
 
 
 async def validation_exception_handler(request: Request, exc: Exception) -> JSONResponse:
@@ -14,7 +17,8 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
 
 
 async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled exception on %s %s: %s", request.method, request.url.path, exc)
     return JSONResponse(
         status_code=500,
-        content={"success": False, "error": "An unexpected OCR service error occurred."},
+        content={"success": False, "error": f"An unexpected OCR service error occurred ({type(exc).__name__})."},
     )
