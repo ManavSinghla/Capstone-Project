@@ -10,7 +10,6 @@ import PenaltyNoticeModal from './components/PenaltyNoticeModal';
 import MLInsightsCard from './components/MLInsightsCard';
 import MLBenchmarkModal from './components/MLBenchmarkModal';
 import FontCalibrationCard from './components/FontCalibrationCard';
-import AICouncilPanel from './components/council/AICouncilPanel';
 import { PRESETS, calculateClientPdpArea } from './services/clientComplianceEngine';
 import {
   evaluatePreset,
@@ -571,26 +570,6 @@ export default function App() {
             />
           </div>
         </div>
-
-        {/* AI Council Multi-Agent Debate & Consensus Section */}
-        <AICouncilPanel
-          currentInspection={{
-            inspectionId: activeInspectionId || 'LIVE-INSP',
-            productName,
-            brandName,
-            packageShape,
-            dimensions,
-            pdpAreaSqCm: calculateClientPdpArea(packageShape, dimensions),
-            quality,
-            fontCalibration,
-            mlAnalysis,
-            textBlocks,
-            declarations,
-            evaluations,
-            panelType: 'PDP',
-            allPanelsCovered: dataSource === 'DEMO_PRESET',
-          }}
-        />
       </main>
 
       <PenaltyNoticeModal
