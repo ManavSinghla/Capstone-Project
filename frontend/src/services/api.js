@@ -215,3 +215,68 @@ export function generatePdfReport(payload) {
 export function fetchMlMetrics() {
   return apiRequest('/ml/metrics', { timeoutMs: 15000 });
 }
+
+export function getCouncilOwnerId() {
+  try {
+    let id = window.localStorage.getItem('lm_council_owner_id');
+    if (!id) {
+      id = `user-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+      window.localStorage.setItem('lm_council_owner_id', id);
+    }
+    return id;
+  } catch {
+    return 'browser-session-user';
+  }
+}
+
+export function fetchCouncilConfig() {
+  return apiRequest('/council/config', { timeoutMs: 15000 });
+}
+
+export function listCouncilSessions() {
+  return apiRequest('/council/sessions', {
+    headers: { 'x-council-owner-id': getCouncilOwnerId() },
+    timeoutMs: 15000,
+  });
+}
+
+export function startCouncilSession(payload) {
+  return apiRequest('/council/sessions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-council-owner-id': getCouncilOwnerId(),
+    },
+    body: JSON.stringify(payload),
+    timeoutMs: 30000,
+  });
+}
+
+export function fetchCouncilSession(sessionId) {
+  return apiRequest(`/council/sessions/${encodeURIComponent(sessionId)}`, {
+    headers: { 'x-council-owner-id': getCouncilOwnerId() },
+    timeoutMs: 15000,
+  });
+}
+
+export function cancelCouncilSession(sessionId) {
+  return apiRequest(`/council/sessions/${encodeURIComponent(sessionId)}/cancel`, {
+    method: 'POST',
+    headers: { 'x-council-owner-id': getCouncilOwnerId() },
+    timeoutMs: 15000,
+  });
+}
+
+export function retryCouncilSession(sessionId) {
+  return apiRequest(`/council/sessions/${encodeURIComponent(sessionId)}/retry`, {
+    method: 'POST',
+    headers: { 'x-council-owner-id': getCouncilOwnerId() },
+    timeoutMs: 30000,
+  });
+}
+
+export function openCouncilEventStream(sessionId) {
+  const base = resolveApiBaseUrl();
+  const owner = encodeURIComponent(getCouncilOwnerId());
+  return new EventSource(`${base}/council/sessions/${encodeURIComponent(sessionId)}/stream?ownerId=${owner}`);
+}
