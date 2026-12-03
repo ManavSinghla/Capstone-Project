@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 
 class PanelType(str, Enum):
+    AUTO = "AUTO"
     PDP = "PDP"
     BACK = "BACK"
     SIDE_LEFT = "SIDE_LEFT"
@@ -56,6 +57,9 @@ class OrbFingerprint(BaseModel):
 
 class SurfaceMapSummary(BaseModel):
     panel_type: str
+    detected_panel_type: Optional[str] = None
+    panel_detection_confidence: Optional[float] = None
+    panel_detection_reasons: list[str] = []
     boundary_detected: bool
     surface_bbox_px: list[int]
     surface_area_ratio: float
@@ -111,6 +115,8 @@ class OcrResponse(BaseModel):
     ml_analysis: Optional[MlAnalysisSummary] = None
     font_calibration: Optional[FontCalibrationSummary] = None
     surface_map: Optional[SurfaceMapSummary] = None
+    detected_panel_type: Optional[str] = None
+    panel_detection_confidence: Optional[float] = None
 
 
 class ReconcileViewsRequest(BaseModel):

@@ -6,6 +6,7 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/tiff'];
 const MAX_SIZE_BYTES = 15 * 1024 * 1024;
 
 const PANEL_OPTIONS = [
+  { id: 'AUTO', label: 'Auto-ID' },
   { id: 'PDP', label: 'PDP (Front)' },
   { id: 'BACK', label: 'Back' },
   { id: 'SIDE_LEFT', label: 'Side L' },
@@ -118,10 +119,10 @@ export default function ImageUploader({
             </button>
           )}
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
           {PANEL_OPTIONS.map((opt) => {
             const isSelected = selectedPanelType === opt.id;
-            const isCaptured = capturedPanels.includes(opt.id);
+            const isCaptured = opt.id !== 'AUTO' && capturedPanels.includes(opt.id);
             const isRecommended = recommendedPanel === opt.id && !isCaptured;
             return (
               <button

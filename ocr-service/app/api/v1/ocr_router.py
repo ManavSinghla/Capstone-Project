@@ -34,6 +34,7 @@ from app.vision import (
     register_package_views,
     estimate_surface_coverage,
     generate_capture_guidance,
+    classify_package_panel,
 )
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
@@ -170,9 +171,23 @@ async def process_image(
         package_shape=package_shape,
         contour_bbox_orig=contour_hint,
     )
+
+    panel_classification = classify_package_panel(
+        scaled_image=scaled_image,
+        text_blocks=enriched_blocks,
+        surface_summary=surface_summary,
+        declared_panel_type=panel_type.value,
+        package_shape=package_shape,
+    )
+    resolved_panel = panel_classification["resolved_panel_type"]
+    surface_summary["panel_type"] = resolved_panel
+    surface_summary["detected_panel_type"] = panel_classification["detected_panel_type"]
+    surface_summary["panel_detection_confidence"] = panel_classification["panel_detection_confidence"]
+    surface_summary["panel_detection_reasons"] = panel_classification["panel_detection_reasons"]
+
     enriched_blocks = [
         b.model_copy(update={
-            "panel_type": upd["panel_type"],
+            "panel_type": resolved_panel,
             "normalized_surface_coords": NormalizedSurfaceCoords(**upd["normalized_surface_coords"]),
         })
         for b, upd in zip(enriched_blocks, surface_updates)
@@ -202,6 +217,8 @@ async def process_image(
         ml_analysis=MlAnalysisSummary(**ml_summary),
         font_calibration=FontCalibrationSummary(**font_summary),
         surface_map=SurfaceMapSummary(**surface_summary),
+        detected_panel_type=panel_classification["detected_panel_type"],
+        panel_detection_confidence=panel_classification["panel_detection_confidence"],
     )
 
 

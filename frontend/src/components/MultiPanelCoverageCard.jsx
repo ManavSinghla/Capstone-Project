@@ -121,6 +121,7 @@ export default function MultiPanelCoverageCard({
                 }`}
               >
                 {img.panelType || 'PDP'} #{idx + 1}
+                {img.panelAutoDetected ? ' · Auto' : ''}
                 {isDup ? ' (Dup)' : ''}
               </button>
             );

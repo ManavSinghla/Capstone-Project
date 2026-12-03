@@ -64,6 +64,150 @@ export function compareSignatures(sigA, sigB) {
   return Number((diffSum / sigA.length).toFixed(2));
 }
 
+export function estimateSideFromFrame({
+  rgbaData,
+  width,
+  height,
+  roiX1,
+  roiX2,
+  roiY1,
+  roiY2,
+  capturedPanels = [],
+}) {
+  let satSum = 0;
+  let roiCount = 0;
+  let barcodePixels = 0;
+  let fineTextPixels = 0;
+  let minEx = roiX2;
+  let maxEx = roiX1;
+  let minEy = roiY2;
+  let maxEy = roiY1;
+  let edgeHits = 0;
+
+  // Compute luma locally for fast gradient + HSV saturation pass
+  const lumaAt = (px, py) => {
+    const b = (py * width + px) * 4;
+    return 0.299 * rgbaData[b] + 0.587 * rgbaData[b + 1] + 0.114 * rgbaData[b + 2];
+  };
+
+  for (let y = Math.max(1, roiY1); y < Math.min(height - 1, roiY2); y += 1) {
+    for (let x = Math.max(1, roiX1); x < Math.min(width - 1, roiX2); x += 1) {
+      const base = (y * width + x) * 4;
+      const r = rgbaData[base];
+      const g = rgbaData[base + 1];
+      const bl = rgbaData[base + 2];
+      const mx = Math.max(r, g, bl);
+      const mn = Math.min(r, g, bl);
+      satSum += mx > 0 ? (mx - mn) / mx : 0;
+      roiCount += 1;
+
+      const gx = Math.abs(lumaAt(x + 1, y) - lumaAt(x - 1, y));
+      const gy = Math.abs(lumaAt(x, y + 1) - lumaAt(x, y - 1));
+      const grad = gx + gy;
+
+      if (grad > 28) {
+        edgeHits += 1;
+        if (x < minEx) minEx = x;
+        if (x > maxEx) maxEx = x;
+        if (y < minEy) minEy = y;
+        if (y > maxEy) maxEy = y;
+      }
+      if (gx > 28 && gx > 2.0 * gy) barcodePixels += 1;
+      if (grad > 20 && grad < 95) fineTextPixels += 1;
+    }
+  }
+
+  const roiW = Math.max(1, roiX2 - roiX1);
+  const roiH = Math.max(1, roiY2 - roiY1);
+  const satMean = roiCount > 0 ? satSum / roiCount : 0;
+  const barcodeScore = roiCount > 0 ? barcodePixels / roiCount : 0;
+  const fineTextDensity = roiCount > 0 ? fineTextPixels / roiCount : 0;
+
+  const spanW = edgeHits > 10 ? (maxEx - minEx) / roiW : 0.7;
+  const spanH = edgeHits > 10 ? (maxEy - minEy) / roiH : 0.7;
+  const boxAspect = spanH > 0.05 ? ((maxEx - minEx) / Math.max(1, maxEy - minEy)) : 1.0;
+
+  const sideCandidate =
+    capturedPanels.includes('SIDE_LEFT') && !capturedPanels.includes('SIDE_RIGHT')
+      ? 'SIDE_RIGHT'
+      : 'SIDE_LEFT';
+  const capCandidate =
+    capturedPanels.includes('TOP') && !capturedPanels.includes('BOTTOM')
+      ? 'BOTTOM'
+      : 'TOP';
+
+  const scores = {
+    PDP: 0.45,
+    BACK: 0.4,
+    [sideCandidate]: 0.25,
+    [capCandidate]: 0.15,
+  };
+  let bestReason = 'Front hero display layout';
+
+  if (edgeHits > 14 && spanW < 0.56 && spanH >= 0.48 && boxAspect < 0.68) {
+    scores[sideCandidate] += 1.45;
+  } else if (edgeHits > 10 && spanW < 0.54 && spanH < 0.52) {
+    scores[capCandidate] += 1.25;
+  }
+
+  if (barcodeScore >= 0.045) {
+    scores.BACK += 1.25;
+  }
+  if (fineTextDensity >= 0.14 && satMean < 0.22) {
+    scores.BACK += 0.75;
+  }
+  if (satMean >= 0.22) {
+    scores.PDP += 0.9;
+  }
+  if (!capturedPanels.includes('PDP') && boxAspect >= 0.68 && satMean >= 0.16 && barcodeScore < 0.045) {
+    scores.PDP += 0.45;
+  } else if (capturedPanels.includes('PDP') && !capturedPanels.includes('BACK')) {
+    scores.BACK += 0.35;
+  }
+
+  let bestPanel = 'PDP';
+  let maxScore = -Infinity;
+  let expSum = 0;
+  const exps = {};
+  for (const [k, v] of Object.entries(scores)) {
+    if (v > maxScore) {
+      maxScore = v;
+      bestPanel = k;
+    }
+  }
+  for (const [k, v] of Object.entries(scores)) {
+    const e = Math.exp(v - maxScore);
+    exps[k] = e;
+    expSum += e;
+  }
+  const confidence = Number(((exps[bestPanel] || 1) / (expSum || 1)).toFixed(2));
+
+  if (bestPanel === 'BACK') {
+    bestReason =
+      barcodeScore >= 0.045
+        ? 'Barcode stripe pattern & disclosure face'
+        : 'Dense text / regulatory disclosure side';
+  } else if (bestPanel === sideCandidate) {
+    bestReason = 'Narrow vertical side-panel geometry';
+  } else if (bestPanel === capCandidate) {
+    bestReason = 'Compact top lid / bottom base geometry';
+  } else {
+    bestReason = satMean >= 0.22 ? 'Vibrant front hero display panel' : 'Primary display panel geometry';
+  }
+
+  return {
+    panelType: bestPanel,
+    confidence,
+    reason: bestReason,
+    metrics: {
+      satMean: Number(satMean.toFixed(3)),
+      barcodeScore: Number(barcodeScore.toFixed(4)),
+      fineTextDensity: Number(fineTextDensity.toFixed(3)),
+      boxAspect: Number(boxAspect.toFixed(2)),
+    },
+  };
+}
+
 export function analyzeFramePose({
   rgbaData,
   width,
@@ -72,6 +216,7 @@ export function analyzeFramePose({
   lastCapturedSignature = null,
   requireNewPose = false,
   targetPanel = 'PDP',
+  capturedPanels = [],
 }) {
   const luma = extractLuminanceGrid(rgbaData, width, height);
   const signature = computePoseSignature(luma, width, height);
@@ -172,16 +317,34 @@ export function analyzeFramePose({
     : 999;
   const isNewPose = !requireNewPose || !lastCapturedSignature || poseChangeScore >= 10.5;
 
+  const predictedSide = estimateSideFromFrame({
+    rgbaData,
+    width,
+    height,
+    roiX1,
+    roiX2,
+    roiY1,
+    roiY2,
+    capturedPanels,
+  });
+
+  const displayTarget = targetPanel === 'AUTO' ? predictedSide.panelType : targetPanel;
   const ready = hasPackage && isCentered && isSharp && lowGlare && isSteady && isNewPose;
 
-  let guidance = `Ready — hold ${targetPanel} steady to auto-capture`;
+  let guidance = `Ready — hold ${displayTarget} steady to auto-capture`;
   let statusCode = 'READY';
 
   if (requireNewPose && lastCapturedSignature && !isNewPose) {
-    guidance = `Turn/rotate package to show the ${targetPanel} surface`;
+    guidance =
+      targetPanel === 'AUTO'
+        ? 'Turn/rotate package to show another side'
+        : `Turn/rotate package to show the ${targetPanel} surface`;
     statusCode = 'WAIT_NEW_POSE';
   } else if (!hasPackage) {
-    guidance = `Hold the ${targetPanel} side of the package inside the frame`;
+    guidance =
+      targetPanel === 'AUTO'
+        ? 'Hold any package side inside the frame (auto-identifying...)'
+        : `Hold the ${targetPanel} side of the package inside the frame`;
     statusCode = 'NO_PACKAGE';
   } else if (!lowGlare) {
     guidance = 'High glare detected — tilt package slightly away from light';
@@ -202,6 +365,7 @@ export function analyzeFramePose({
   return {
     luma,
     signature,
+    predictedSide,
     metrics: {
       edgeDensity: Number(edgeDensity.toFixed(4)),
       sharpnessVar: Number(sharpnessVar.toFixed(1)),

@@ -247,4 +247,61 @@ describe('Multi-Surface Cross-Panel Reconciliation & Completeness', () => {
     assert.equal(result.multiPanelSummary.allPanelsCovered, true);
     assert.deepEqual(result.multiPanelSummary.coveredPanels, ['PDP', 'BACK']);
   });
+
+  test('processInspectionImagesPipeline resolves AUTO panelType using OCR classification & avoids side collisions', async () => {
+    const mockOcr = async (filePath) => {
+      if (filePath.includes('1')) {
+        return {
+          engine: 'mock',
+          is_mock: false,
+          detected_panel_type: 'PDP',
+          panel_detection_confidence: 0.91,
+          image_metadata: { width: 800, height: 600, blur_score: 140, glare_percentage: 1, is_blurry: false },
+          surface_map: { panel_type: 'PDP', detected_panel_type: 'PDP', boundary_detected: true },
+          text_blocks: [{ text: 'MRP Rs. 60.00 (inclusive of all taxes)', confidence: 0.98 }],
+        };
+      }
+      if (filePath.includes('2')) {
+        return {
+          engine: 'mock',
+          is_mock: false,
+          detected_panel_type: 'SIDE_LEFT',
+          panel_detection_confidence: 0.84,
+          image_metadata: { width: 800, height: 600, blur_score: 140, glare_percentage: 1, is_blurry: false },
+          surface_map: { panel_type: 'SIDE_LEFT', detected_panel_type: 'SIDE_LEFT', boundary_detected: true },
+          text_blocks: [{ text: 'Store in a cool dry place', confidence: 0.94 }],
+        };
+      }
+      return {
+        engine: 'mock',
+        is_mock: false,
+        detected_panel_type: 'SIDE_LEFT',
+        panel_detection_confidence: 0.82,
+        image_metadata: { width: 800, height: 600, blur_score: 140, glare_percentage: 1, is_blurry: false },
+        surface_map: { panel_type: 'SIDE_LEFT', detected_panel_type: 'SIDE_LEFT', boundary_detected: true },
+        text_blocks: [{ text: 'Net Quantity: 100 g', confidence: 0.95 }],
+      };
+    };
+
+    const images = [
+      { id: 'v1', panelType: 'AUTO', filePath: '/tmp/cam-1.jpg' },
+      { id: 'v2', panelType: 'AUTO', filePath: '/tmp/cam-2.jpg' },
+      { id: 'v3', panelType: 'AUTO', filePath: '/tmp/cam-3.jpg' },
+    ];
+
+    const result = await processInspectionImagesPipeline({
+      images,
+      dimensions: { height_cm: 12, width_cm: 8 },
+      packageShape: 'RECTANGULAR',
+      pdpAreaSqCm: 96,
+      ocrExecutor: mockOcr,
+      reconcileExecutor: async () => null,
+    });
+
+    assert.equal(images[0].panelType, 'PDP');
+    assert.equal(images[0].panelAutoDetected, true);
+    assert.equal(images[1].panelType, 'SIDE_LEFT');
+    assert.equal(images[2].panelType, 'SIDE_RIGHT');
+    assert.deepEqual(result.multiPanelSummary.coveredPanels, ['PDP', 'SIDE_LEFT', 'SIDE_RIGHT']);
+  });
 });

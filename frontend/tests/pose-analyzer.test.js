@@ -124,4 +124,50 @@ describe('Real-Time Pose & Auto-Capture Analyzer', () => {
     assert.equal(lockedBack.checks.isNewPose, true);
     assert.equal(lockedBack.ready, true);
   });
+
+  test('auto-identifies object side in real time from barcode stripes, colorfulness, and narrow geometry', () => {
+    // 1. Vibrant colorful PDP front
+    const pdpData = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const b = (y * W + x) * 4;
+        const inBox = x >= 28 && x < 132 && y >= 18 && y < 102;
+        pdpData[b] = inBox ? (((x + y) % 4 === 0) ? 230 : 210) : 200;
+        pdpData[b + 1] = inBox ? (((x + y) % 4 === 0) ? 45 : 70) : 200;
+        pdpData[b + 2] = inBox ? 35 : 200;
+        pdpData[b + 3] = 255;
+      }
+    }
+    const pdpRes = analyzeFramePose({ rgbaData: pdpData, width: W, height: H, targetPanel: 'AUTO' });
+    assert.equal(pdpRes.predictedSide.panelType, 'PDP');
+
+    // 2. High-frequency vertical barcode stripes -> BACK
+    const backFrame = makeRgbaFrame(W, H, (x, y) => {
+      if (x >= 30 && x < 130 && y >= 20 && y < 100) {
+        return x % 2 === 0 ? 25 : 225;
+      }
+      return 210;
+    });
+    const backRes = analyzeFramePose({
+      rgbaData: backFrame,
+      width: W,
+      height: H,
+      targetPanel: 'AUTO',
+      capturedPanels: ['PDP'],
+    });
+    assert.equal(backRes.predictedSide.panelType, 'BACK');
+
+    // 3. Narrow vertical strip -> SIDE_LEFT, then SIDE_RIGHT once SIDE_LEFT captured
+    const sideFrame = makeRgbaFrame(W, H, (x, y) => {
+      if (x >= 68 && x < 92 && y >= 18 && y < 102) {
+        return ((x + y) % 3 === 0) ? 30 : 210;
+      }
+      return 220;
+    });
+    const side1 = analyzeFramePose({ rgbaData: sideFrame, width: W, height: H, targetPanel: 'AUTO', capturedPanels: ['PDP', 'BACK'] });
+    assert.equal(side1.predictedSide.panelType, 'SIDE_LEFT');
+
+    const side2 = analyzeFramePose({ rgbaData: sideFrame, width: W, height: H, targetPanel: 'AUTO', capturedPanels: ['PDP', 'BACK', 'SIDE_LEFT'] });
+    assert.equal(side2.predictedSide.panelType, 'SIDE_RIGHT');
+  });
 });

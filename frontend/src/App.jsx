@@ -63,7 +63,7 @@ export default function App() {
   const [uploadedImages, setUploadedImages] = useState([]);
   const [panelPreviewUrls, setPanelPreviewUrls] = useState([]);
   const [activePanelIndex, setActivePanelIndex] = useState(0);
-  const [selectedPanelType, setSelectedPanelType] = useState('PDP');
+  const [selectedPanelType, setSelectedPanelType] = useState('AUTO');
   const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
   const [isMlModalOpen, setIsMlModalOpen] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
@@ -190,7 +190,7 @@ export default function App() {
     setPanelPreviewUrls([]);
     setActivePanelIndex(0);
     setMultiPanelSummary(null);
-    setSelectedPanelType('PDP');
+    setSelectedPanelType('AUTO');
     setImageUrl(preset.imageUrl);
     setImageDimensions({ width: 600, height: 600 });
     setProductName(preset.productName);
@@ -252,7 +252,7 @@ export default function App() {
     setPanelPreviewUrls([]);
     setActivePanelIndex(0);
     setMultiPanelSummary(null);
-    setSelectedPanelType('PDP');
+    setSelectedPanelType('AUTO');
     setImageUrl(null);
     setImageDimensions(null);
     setProductName('Custom Product Inspection');
@@ -367,7 +367,7 @@ export default function App() {
       setActivePanelIndex(nextPreviewUrls.length - 1);
     }
     const nextSuggested = result.multiPanelSummary?.captureGuidance?.recommended_next_panel;
-    if (nextSuggested) {
+    if (nextSuggested && selectedPanelType !== 'AUTO') {
       setSelectedPanelType(nextSuggested);
     }
     setQuality(result.quality || null);
@@ -438,9 +438,9 @@ export default function App() {
     } else {
       const multiPanels = ['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM'];
       const remainingPanels = multiPanels.filter((p) => p !== chosenPanel);
-      const assignedPanels = files.map((_, idx) =>
-        idx === 0 ? chosenPanel : remainingPanels[idx - 1] || 'BACK'
-      );
+      const assignedPanels = chosenPanel === 'AUTO'
+        ? files.map(() => 'AUTO')
+        : files.map((_, idx) => (idx === 0 ? chosenPanel : remainingPanels[idx - 1] || 'BACK'));
       files.forEach((file) => formData.append('images', file));
       formData.append('panelTypes', JSON.stringify(assignedPanels));
     }

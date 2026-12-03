@@ -6,7 +6,7 @@ const ANALYSIS_W = 160;
 const ANALYSIS_H = 120;
 const HOLD_TARGET_MS = 950;
 
-const PANEL_CHOICES = ['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM'];
+const PANEL_CHOICES = ['AUTO', 'PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM'];
 
 export default function PoseCameraModal({
   isOpen,
@@ -142,14 +142,18 @@ export default function PoseCameraModal({
     exportCanvas.toBlob(
       (blob) => {
         if (!blob) return;
-        const filename = `${selectedPanelType.toLowerCase()}-pose-${Date.now()}.jpg`;
+        const captureTag =
+          selectedPanelType === 'AUTO'
+            ? poseState.predictedSide?.panelType || 'auto'
+            : selectedPanelType;
+        const filename = `${captureTag.toLowerCase()}-pose-${Date.now()}.jpg`;
         const file = new File([blob], filename, { type: 'image/jpeg' });
         onCaptureImage?.(file, selectedPanelType);
       },
       'image/jpeg',
       0.92
     );
-  }, [onCaptureImage, selectedPanelType]);
+  }, [onCaptureImage, selectedPanelType, poseState.predictedSide]);
 
   // Real-time Pose, Sharpness, Glare & Motion Hold Loop (~8 FPS)
   useEffect(() => {
@@ -181,6 +185,7 @@ export default function PoseCameraModal({
         lastCapturedSignature: lastCapturedSigRef.current,
         requireNewPose,
         targetPanel: selectedPanelType,
+        capturedPanels,
       });
 
       prevLumaRef.current = analysis.luma;
@@ -205,12 +210,16 @@ export default function PoseCameraModal({
     }, 125);
 
     return () => clearInterval(timer);
-  }, [isOpen, streamReady, autoCapture, isProcessing, requireNewPose, selectedPanelType, captureCurrentFrame]);
+  }, [isOpen, streamReady, autoCapture, isProcessing, requireNewPose, selectedPanelType, capturedPanels, captureCurrentFrame]);
 
   if (!isOpen) return null;
 
   const isComplete = Boolean(multiPanelSummary?.allPanelsCovered);
-  const { checks = {}, ready, guidance, statusCode } = poseState;
+  const { checks = {}, ready, guidance, statusCode, predictedSide } = poseState;
+  const activeTargetLabel =
+    selectedPanelType === 'AUTO'
+      ? predictedSide?.panelType || 'AUTO'
+      : selectedPanelType;
 
   return (
     <div
@@ -295,7 +304,7 @@ export default function PoseCameraModal({
                       : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
                   }`}
                 >
-                  {pt}{isCaptured ? ' ✓' : ''}
+                  {pt === 'AUTO' ? 'Auto-ID Side' : pt}{pt !== 'AUTO' && isCaptured ? ' ✓' : ''}
                 </button>
               );
             })}
@@ -377,8 +386,8 @@ export default function PoseCameraModal({
                 </div>
               </div>
 
-              {/* Top Guidance Banner */}
-              <div className="absolute top-3 left-3 right-3 flex justify-center pointer-events-none">
+              {/* Top Guidance & Live Auto-ID Banner */}
+              <div className="absolute top-3 left-3 right-3 flex flex-col items-center gap-1.5 pointer-events-none">
                 <div
                   className={`px-3.5 py-1.5 rounded-full text-xs font-semibold backdrop-blur-md border shadow-lg flex items-center gap-2 ${
                     isProcessing
@@ -391,12 +400,20 @@ export default function PoseCameraModal({
                   {ready && !isProcessing && <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />}
                   <span>
                     {isProcessing
-                      ? `Running OCR on ${selectedPanelType}...`
+                      ? `Running OCR & identifying ${activeTargetLabel}...`
                       : holdProgress > 0
-                      ? `Locked ${selectedPanelType} — auto-capturing (${holdProgress}%)`
+                      ? `Locked ${activeTargetLabel} — auto-capturing (${holdProgress}%)`
                       : guidance}
                   </span>
                 </div>
+
+                {checks.hasPackage && predictedSide && (
+                  <div className="px-3 py-1 rounded-full text-[11px] font-medium bg-indigo-950/85 text-indigo-200 border border-indigo-400/50 backdrop-blur-md shadow">
+                    Identified Side:{' '}
+                    <strong className="text-white">{predictedSide.panelType}</strong>{' '}
+                    ({Math.round((predictedSide.confidence || 0) * 100)}%) · {predictedSide.reason}
+                  </div>
+                )}
               </div>
 
               {/* Bottom Telemetry Strip */}
@@ -444,7 +461,7 @@ export default function PoseCameraModal({
               className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
-              Snap {selectedPanelType} Now
+              Snap {activeTargetLabel} Now
             </button>
 
             <button

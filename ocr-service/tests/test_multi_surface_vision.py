@@ -13,6 +13,7 @@ from app.vision import (
     register_package_views,
     estimate_surface_coverage,
     generate_capture_guidance,
+    classify_package_panel,
 )
 from app.schemas.ocr_schemas import TextBlock, BoundingBox
 
@@ -114,3 +115,51 @@ def test_reconcile_views_endpoint_and_ocr_surface_map():
     rec = rec_resp.json()
     assert rec["coverage"]["all_required_surfaces_covered"] is False
     assert rec["capture_guidance"]["recommended_next_panel"] == "BACK"
+
+
+def test_panel_classifier_auto_identifies_pdp_back_and_side():
+    img_wide = _make_textured_card("BRAND HERO")
+    pdp_blocks = [
+        TextBlock(id="1", text="Super Biscuits", confidence=0.98, bounding_box=BoundingBox(x_min=20, y_min=20, x_max=250, y_max=90), estimated_font_height_px=48),
+        TextBlock(id="2", text="MRP Rs. 50.00 (incl. of all taxes)", confidence=0.97, bounding_box=BoundingBox(x_min=20, y_min=150, x_max=240, y_max=180), estimated_font_height_px=24),
+        TextBlock(id="3", text="Net Quantity: 200 g", confidence=0.96, bounding_box=BoundingBox(x_min=20, y_min=200, x_max=210, y_max=230), estimated_font_height_px=24),
+    ]
+    res_pdp = classify_package_panel(img_wide, pdp_blocks, {"surface_bbox_px": [25, 25, 275, 375], "surface_area_ratio": 0.78}, "AUTO")
+    assert res_pdp["resolved_panel_type"] == "PDP"
+
+    back_blocks = [
+        TextBlock(id="1", text="Ingredients: Wheat Flour, Sugar", confidence=0.95, bounding_box=BoundingBox(x_min=20, y_min=30, x_max=260, y_max=60), estimated_font_height_px=16),
+        TextBlock(id="2", text="Manufactured by: Acme Foods Ltd, Bengaluru", confidence=0.94, bounding_box=BoundingBox(x_min=20, y_min=80, x_max=260, y_max=110), estimated_font_height_px=16),
+        TextBlock(id="3", text="Customer Care: 1800-111-2222", confidence=0.95, bounding_box=BoundingBox(x_min=20, y_min=130, x_max=260, y_max=160), estimated_font_height_px=16),
+        TextBlock(id="4", text="Country of Origin: India", confidence=0.96, bounding_box=BoundingBox(x_min=20, y_min=180, x_max=220, y_max=210), estimated_font_height_px=16),
+        TextBlock(id="5", text="FSSAI Lic No. 10012345678901", confidence=0.94, bounding_box=BoundingBox(x_min=20, y_min=230, x_max=220, y_max=260), estimated_font_height_px=16),
+    ]
+    res_back = classify_package_panel(img_wide, back_blocks, {"surface_bbox_px": [25, 25, 275, 375], "surface_area_ratio": 0.78}, "AUTO")
+    assert res_back["resolved_panel_type"] == "BACK"
+
+    side_blocks = [
+        TextBlock(id="1", text="Store in a cool and dry place", confidence=0.93, bounding_box=BoundingBox(x_min=10, y_min=40, x_max=120, y_max=70), estimated_font_height_px=16),
+        TextBlock(id="2", text="Recyclable carton", confidence=0.92, bounding_box=BoundingBox(x_min=10, y_min=100, x_max=120, y_max=130), estimated_font_height_px=16),
+    ]
+    res_side = classify_package_panel(img_wide, side_blocks, {"surface_bbox_px": [10, 10, 120, 390], "surface_area_ratio": 0.35}, "AUTO")
+    assert res_side["resolved_panel_type"] == "SIDE_LEFT"
+
+
+def test_ocr_endpoint_accepts_auto_panel_type():
+    app.state.ocr_engine = MockOCREngine()
+    app.state.engine_name = "mock"
+    app.state.is_mock = True
+    client = TestClient(app)
+
+    img = _make_textured_card("AUTO DETECT")
+    _, buf = cv2.imencode(".jpg", img)
+    ocr_resp = client.post(
+        "/api/v1/ocr/process-image",
+        files={"file": ("auto.jpg", buf.tobytes(), "image/jpeg")},
+        data={"panel_type": "AUTO"},
+    )
+    assert ocr_resp.status_code == 200
+    body = ocr_resp.json()
+    assert body["detected_panel_type"] in {"PDP", "BACK", "SIDE_LEFT", "TOP", "BOTTOM"}
+    assert body["surface_map"]["panel_type"] == body["detected_panel_type"]
+    assert body["text_blocks"][0]["panel_type"] == body["detected_panel_type"]

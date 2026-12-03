@@ -716,6 +716,9 @@ function parseOcrPayload(ocrResult) {
     mlAnalysis: ocrResult.ml_analysis || null,
     fontCalibration: ocrResult.font_calibration || null,
     surfaceMap: ocrResult.surface_map || null,
+    detectedPanelType: ocrResult.detected_panel_type || ocrResult.surface_map?.detected_panel_type || null,
+    panelDetectionConfidence:
+      ocrResult.panel_detection_confidence ?? ocrResult.surface_map?.panel_detection_confidence ?? null,
     imageDimensions: (meta.width && meta.height) ? { width: meta.width, height: meta.height } : null,
     quality: {
       blurScore: meta.blur_score ?? 0,
@@ -726,7 +729,7 @@ function parseOcrPayload(ocrResult) {
   };
 }
 
-const VALID_PANEL_TYPES = new Set(['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM']);
+const VALID_PANEL_TYPES = new Set(['AUTO', 'PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM']);
 
 function normalizePanelType(val) {
   const upper = String(val || 'PDP').trim().toUpperCase();
@@ -786,10 +789,12 @@ export async function processInspectionImagesPipeline({
   reconcileExecutor = reconcileViewsWithOcrService,
 }) {
   const panelPayloads = [];
+  const usedPanels = new Set();
   for (const img of images) {
+    const requestedPanel = normalizePanelType(img.panelType);
     let parsed = (!forceReocr && img.rawOcrParsed) ? img.rawOcrParsed : null;
     if (!parsed) {
-      const ocrResult = await ocrExecutor(img.filePath, img.panelType || 'PDP', {
+      const ocrResult = await ocrExecutor(img.filePath, requestedPanel, {
         height_cm: dimensions?.height_cm,
         width_cm: dimensions?.width_cm,
         packageShape,
@@ -799,18 +804,41 @@ export async function processInspectionImagesPipeline({
       img.rawOcrParsed = parsed;
     }
 
+    let resolvedPanel = requestedPanel;
+    if (requestedPanel === 'AUTO') {
+      let candidate = parsed.detectedPanelType || parsed.surfaceMap?.panel_type || 'PDP';
+      if (candidate === 'AUTO') candidate = 'PDP';
+      if (candidate === 'SIDE_LEFT' && usedPanels.has('SIDE_LEFT') && !usedPanels.has('SIDE_RIGHT')) {
+        candidate = 'SIDE_RIGHT';
+      } else if (candidate === 'TOP' && usedPanels.has('TOP') && !usedPanels.has('BOTTOM')) {
+        candidate = 'BOTTOM';
+      }
+      resolvedPanel = normalizePanelType(candidate);
+      if (resolvedPanel === 'AUTO') resolvedPanel = 'PDP';
+      img.panelType = resolvedPanel;
+      img.panelAutoDetected = true;
+    }
+    usedPanels.add(resolvedPanel);
+
     img.quality = parsed.quality;
     img.surfaceMap = parsed.surfaceMap;
+    img.detectedPanelType = parsed.detectedPanelType || resolvedPanel;
+    img.panelDetectionConfidence = parsed.panelDetectionConfidence ?? null;
     img.imageDimensions = parsed.imageDimensions;
     img.mlAnalysis = parsed.mlAnalysis;
     img.fontCalibration = parsed.fontCalibration;
 
+    const taggedBlocks = (parsed.textBlocks || []).map((b) => ({
+      ...b,
+      panel_type: resolvedPanel,
+    }));
+
     panelPayloads.push({
       imageId: img.id,
-      panelType: normalizePanelType(img.panelType),
+      panelType: resolvedPanel,
       quality: parsed.quality,
       surfaceMap: parsed.surfaceMap,
-      textBlocks: parsed.textBlocks,
+      textBlocks: taggedBlocks,
       parsed,
     });
   }
