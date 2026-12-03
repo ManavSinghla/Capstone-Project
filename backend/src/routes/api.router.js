@@ -908,6 +908,13 @@ router.post(
   }
 );
 
+router.get('/inspections/:id/process', (req, res) => {
+  res.status(405).json({
+    success: false,
+    error: `Method Not Allowed. Use POST /api/v1/inspections/${req.params.id}/process to trigger OCR processing, or GET /api/v1/inspections/${req.params.id} to fetch results.`,
+  });
+});
+
 /**
  * POST /api/v1/inspections/:id/process
  * Trigger (or retry) OCR & compliance evaluation for an existing inspection session.
@@ -963,7 +970,13 @@ router.post('/inspections/:id/process', async (req, res, next) => {
       textBlocks: parsedOcr.textBlocks,
       pdpAreaSqCm: inspection.pdpAreaSqCm,
       ruleVersions: DEFAULT_RULES,
-      context: { minObservedFontHeightMm, fontCalibration },
+      context: {
+        minObservedFontHeightMm,
+        fontCalibration,
+        panelType: primaryImage.panelType || 'PDP',
+        allPanelsCovered: Boolean(inspection.allPanelsCovered),
+        productCategory: inspection.productCategory,
+      },
     });
 
     inspection.textBlocks = parsedOcr.textBlocks;
@@ -1489,6 +1502,16 @@ router.get('/ml/metrics', (req, res) => {
     return res.status(404).json({ success: false, error: 'ML evaluation report not available.' });
   }
   res.json({ success: true, ...metrics });
+});
+
+/**
+ * GET /api/v1/ocr/warmup
+ * Non-blocking ping to wake up the OCR microservice container on Render free tier.
+ */
+router.get('/ocr/warmup', (req, res) => {
+  const healthUrl = env.OCR_SERVICE_URL.replace(/\/api\/v1\/ocr\/process-image\/?$/, '/health');
+  fetch(healthUrl, { signal: AbortSignal.timeout(5000) }).catch(() => {});
+  res.json({ success: true, warming: true });
 });
 
 export default router;

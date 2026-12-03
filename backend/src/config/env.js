@@ -22,7 +22,7 @@ const schema = z.object({
     .string()
     .url('OCR_SERVICE_URL must be a valid HTTP URL')
     .default('http://localhost:8000/api/v1/ocr/process-image'),
-  OCR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(15000),
+  OCR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(150000).default(95000),
   STORAGE_DIR: z.string().min(1).default('./storage/uploads'),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(50).default(15),
   ALLOWED_MIME_TYPES: z

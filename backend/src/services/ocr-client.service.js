@@ -24,10 +24,11 @@ export async function sendImageToOcrService(filePath, panelType = 'PDP', calibra
   const fileName = path.basename(filePath);
   const fileBytes = await fs.promises.readFile(filePath);
 
-  const maxAttempts = 2;
+  const maxHttpAttempts = 3;
+  const maxNetworkAttempts = 2;
   let lastError;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let attempt = 1; attempt <= maxHttpAttempts; attempt++) {
     // Recreate Blob and FormData for each attempt to avoid consumed stream issues
     const fileBlob = new Blob([fileBytes]);
     const formData = new FormData();
@@ -80,10 +81,10 @@ export async function sendImageToOcrService(filePath, panelType = 'PDP', calibra
           }
         }
 
-        // Retry once on 502/503 (Render free-tier cold-start)
-        if ((response.status === 502 || response.status === 503) && attempt < maxAttempts) {
-          console.warn(`[OCR RETRY] OCR service returned ${response.status}. Retrying in 3s (attempt ${attempt}/${maxAttempts})...`);
-          await new Promise((r) => setTimeout(r, 3000));
+        // Retry on 502/503/504 (Render free-tier cold-start / container wakeup)
+        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxHttpAttempts) {
+          console.warn(`[OCR RETRY] OCR service returned ${response.status}. Retrying in 4s (attempt ${attempt}/${maxHttpAttempts})...`);
+          await new Promise((r) => setTimeout(r, 4000));
           continue;
         }
 
@@ -99,8 +100,8 @@ export async function sendImageToOcrService(filePath, panelType = 'PDP', calibra
         );
       }
       if (error.cause?.code === 'ECONNREFUSED' || error.message.includes('fetch failed')) {
-        if (attempt < maxAttempts) {
-          console.warn(`[OCR RETRY] Connection failed. Retrying in 3s (attempt ${attempt}/${maxAttempts})...`);
+        if (attempt < maxNetworkAttempts) {
+          console.warn(`[OCR RETRY] Connection failed. Retrying in 3s (attempt ${attempt}/${maxNetworkAttempts})...`);
           await new Promise((r) => setTimeout(r, 3000));
           continue;
         }
