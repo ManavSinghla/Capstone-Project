@@ -20,6 +20,7 @@ from app.preprocessing.image_cleaner import (
     adaptive_threshold,
     deskew,
     preprocess,
+    preprocess_color_ocr,
 )
 
 
@@ -130,4 +131,17 @@ def test_deskew_preserves_horizontal_wide_label_without_90deg_rotation():
     assert row_min < 50
     # Top/bottom bands must remain white (text wasn't rotated vertically)
     assert out[10:40, 200:300].min() > 200
+
+
+def test_preprocess_color_ocr_preserves_channels_and_upscales():
+    img = make_sharp_image()
+    out, up = preprocess_color_ocr(img, enhance_resolution=False)
+    assert len(out.shape) == 3
+    assert out.shape[2] == 3
+    assert up == 1.0
+
+    out_hi, up_hi = preprocess_color_ocr(img, enhance_resolution=True)
+    assert up_hi > 1.0
+    assert out_hi.shape[0] > img.shape[0]
+    assert out_hi.shape[2] == 3
 

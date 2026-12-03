@@ -27,7 +27,7 @@ from app.schemas.ocr_schemas import (
     ReconcileViewsRequest,
 )
 from app.preprocessing.quality_checker import assess_quality
-from app.preprocessing.image_cleaner import preprocess, resize_if_needed
+from app.preprocessing.image_cleaner import preprocess_color_ocr, resize_if_needed
 from app.preprocessing.font_calibrator import calibrate_and_measure_fonts
 from app.vision import (
     map_package_surface,
@@ -98,18 +98,55 @@ async def process_image(
 
     h, w, c = image.shape
 
-    # Downscale high-resolution images to max 800px to protect 512MB RAM ceiling
-    scaled_image, scale = resize_if_needed(image, max_dim=800)
+    # Downscale ultra-high-res images to max 1280px (preserves fine packaging print while guarding 512MB RAM)
+    scaled_image, scale = resize_if_needed(image, max_dim=1280)
 
     # Quality assessment on scaled image
     quality = assess_quality(scaled_image)
 
-    # Preprocessing
-    processed = preprocess(scaled_image)
+    # Color-preserving LAB-CLAHE + sharpening preprocessing
+    processed, up_scale = preprocess_color_ocr(scaled_image, enhance_resolution=enhance_resolution)
+
+    is_mock = isinstance(engine, MockOCREngine) or bool(getattr(request.app.state, "is_mock", False))
+
+    def _rescale_blocks(blocks_list, factor: float):
+        if factor != 1.0 and factor > 0:
+            inv = 1.0 / factor
+            for blk in blocks_list:
+                blk.bounding_box.x_min = int(round(blk.bounding_box.x_min * inv))
+                blk.bounding_box.y_min = int(round(blk.bounding_box.y_min * inv))
+                blk.bounding_box.x_max = int(round(blk.bounding_box.x_max * inv))
+                blk.bounding_box.y_max = int(round(blk.bounding_box.y_max * inv))
+                if blk.estimated_font_height_px:
+                    blk.estimated_font_height_px = round(blk.estimated_font_height_px * inv, 1)
+
+    def _bbox_iou(a, b) -> float:
+        ix1 = max(a.x_min, b.x_min)
+        iy1 = max(a.y_min, b.y_min)
+        ix2 = min(a.x_max, b.x_max)
+        iy2 = min(a.y_max, b.y_max)
+        iw = max(0, ix2 - ix1)
+        ih = max(0, iy2 - iy1)
+        inter = iw * ih
+        if inter <= 0:
+            return 0.0
+        area_a = max(1, (a.x_max - a.x_min) * (a.y_max - a.y_min))
+        area_b = max(1, (b.x_max - b.x_min) * (b.y_max - b.y_min))
+        return inter / float(area_a + area_b - inter)
 
     # OCR extraction via injected engine (never fall back silently on failure)
     try:
         text_blocks = engine.extract(processed)
+        _rescale_blocks(text_blocks, up_scale)
+
+        # Adaptive high-contrast upscale fallback if real OCR extracted sparse blocks (< 5)
+        if not is_mock and not enhance_resolution and len(text_blocks) < 5:
+            fallback_proc, fb_up = preprocess_color_ocr(scaled_image, enhance_resolution=True)
+            extra_blocks = engine.extract(fallback_proc)
+            _rescale_blocks(extra_blocks, fb_up)
+            for cand in extra_blocks:
+                if not any(_bbox_iou(cand.bounding_box, ex.bounding_box) >= 0.4 for ex in text_blocks):
+                    text_blocks.append(cand)
     except Exception as exc:  # noqa: BLE001
         logger.exception("OCR extraction failed at runtime: %s", exc)
         raise HTTPException(
@@ -120,16 +157,12 @@ async def process_image(
         import gc
         gc.collect()
 
+    # Sort real OCR blocks in clean reading order (row bands top-to-bottom, left-to-right)
+    if not is_mock:
+        text_blocks.sort(key=lambda b: (b.bounding_box.y_min // 14, b.bounding_box.x_min))
+
     # Remap bounding box coordinates back to original unscaled image dimensions
-    if scale != 1.0 and scale > 0:
-        inv = 1.0 / scale
-        for b in text_blocks:
-            b.bounding_box.x_min = int(round(b.bounding_box.x_min * inv))
-            b.bounding_box.y_min = int(round(b.bounding_box.y_min * inv))
-            b.bounding_box.x_max = int(round(b.bounding_box.x_max * inv))
-            b.bounding_box.y_max = int(round(b.bounding_box.y_max * inv))
-            if b.estimated_font_height_px:
-                b.estimated_font_height_px = round(b.estimated_font_height_px * inv, 1)
+    _rescale_blocks(text_blocks, scale)
 
     # Run trained ML declaration classifier & dark-pattern prominence scorer
     enrichments, ml_summary = analyze_text_blocks(

@@ -16,11 +16,13 @@ import { MIN_CONFIDENCE_THRESHOLD } from './types.js';
 // --- Indian Currency Patterns --------------------------------------------------
 const CURRENCY_REGEX = '(?:rs\\.?|\\u20B9|inr)?';
 
+const TAX_CLAUSE_PATTERN = /\bincl(?:usive)?\.?\s*(?:of\s+)?all\s+tax(?:es)?\b/i;
+
 // --- Rule 6(1)(e): MRP ---------------------------------------------------------
 // Mandatory format: MRP inclusive of all taxes.
 // 1. With statutory taxes phrase:
 const MRP_WITH_TAXES_PATTERN = new RegExp(
-  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:\\/-)?\\s*(?:\\(?\\s*incl(?:usive)?\\.?\\s+(?:of\\s+)?all\\s+taxes\\s*\\)?)`,
+  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:\\/-)?\\s*(?:\\(?\\s*incl(?:usive)?\\.?\\s+(?:of\\s+)?all\\s+tax(?:es)?\\s*\\)?)`,
   'i'
 );
 
@@ -41,7 +43,7 @@ const USP_PATTERN = new RegExp(
 // Standard metric units under Second Schedule: g, kg, ml, l, m, cm, mm, N, U
 // Also captures common non-standard units (oz, lb) so Rule 6(1)(c) can flag them.
 const NET_QTY_PATTERN =
-  /(?:net\s+(?:wt\.?|weight|qty\.?|quantity|content|vol\.?|volume)|weight|quantity)\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|grams?|l|ltr|litres?|liters?|ml|milli\s*litres?|cm|mm|m|meters?|metres?|nos?\.?|pieces?|pcs|units?|oz|ounces?|lbs?|pounds?|u|n)\b/i;
+  /(?:net\s+(?:wt\.?|weight|qty\.?|quantity|content|vol\.?|volume)|qty\.?|weight|quantity|contents)\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|grams?|l|ltr|litres?|liters?|ml|milli\s*litres?|cm|mm|m|meters?|metres?|nos?\.?|pieces?|pcs|units?|oz|ounces?|lbs?|pounds?|u|n)\b/i;
 
 // Fallback short net qty pattern (e.g. "200 g", "500 ml" when label is concise)
 const NET_QTY_SHORT_PATTERN =
@@ -97,11 +99,11 @@ const GENERIC_NAME_PATTERN =
 
 // --- Rule 6(2): Consumer Care Details ------------------------------------------
 const PHONE_PATTERN =
-  /(?:\+91[-\s]?)?[6-9]\d{9}|1800[-\s]?\d{2,4}[-\s]?\d{3,4}(?:[-\s]?\d{3,4})?|1[0-9]{3}[-\s]?[0-9]{3}[-\s]?[0-9]{4}/;
+  /(?:\+91[-\s]?)?[6-9]\d{9}|(?:1800|1860)[-\s]?\d{2,4}[-\s]?\d{3,4}(?:[-\s]?\d{3,4})?|1[0-9]{3}[-\s]?[0-9]{3}[-\s]?[0-9]{4}|0\d{2,4}[-\s]?\d{6,8}/;
 const EMAIL_PATTERN =
   /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/;
 const CARE_ADDRESS_PATTERN =
-  /(?:consumer\s+care|customer\s+care|feedback|in\s+case\s+of\s+complaints)\s*:?\s*([^\n\r]+)/i;
+  /(?:consumer\s+care|customer\s+care|helpline|feedback|in\s+case\s+of\s+complaints)\s*:?\s*([^\n\r]*)/i;
 
 // Month abbreviation map
 const MONTH_MAP = {
@@ -136,19 +138,19 @@ function normalizeUnit(unitStr) {
 }
 
 /**
- * Parses a single OCR text block into a named declaration field.
- *
- * @param {Object} block - An individual OCR text_block
- * @returns {{ fieldName: string, parsed: Object }|null}
+ * Extracts ALL Legal Metrology declarations present inside a single OCR block.
+ * Supports lines containing multiple declarations (e.g. "Mfg: 09/26  Exp: 03/27"
+ * or "Net Wt: 200 g  MRP Rs. 50.00 (incl. of all taxes)").
  */
-export function parseBlock(block) {
+export function parseBlockFields(block) {
   const { text, confidence, bounding_box } = block;
   const base = { rawText: text, confidence, boundingBox: bounding_box };
+  const matches = [];
 
   // 1. MRP (Check with tax clause first, then bare)
   const mrpTaxMatch = text.match(MRP_WITH_TAXES_PATTERN);
   if (mrpTaxMatch) {
-    return {
+    matches.push({
       fieldName: 'mrp',
       parsed: {
         ...base,
@@ -158,29 +160,29 @@ export function parseBlock(block) {
           inclTaxes: true,
         },
       },
-    };
-  }
-
-  const mrpBareMatch = text.match(MRP_BARE_PATTERN);
-  if (mrpBareMatch) {
-    return {
-      fieldName: 'mrp',
-      parsed: {
-        ...base,
-        normalizedValue: {
-          amount: parseFloat(mrpBareMatch[1].replace(/,/g, '')),
-          currency: 'INR',
-          inclTaxes: false,
+    });
+  } else {
+    const mrpBareMatch = text.match(MRP_BARE_PATTERN);
+    if (mrpBareMatch) {
+      matches.push({
+        fieldName: 'mrp',
+        parsed: {
+          ...base,
+          normalizedValue: {
+            amount: parseFloat(mrpBareMatch[1].replace(/,/g, '')),
+            currency: 'INR',
+            inclTaxes: false,
+          },
         },
-      },
-    };
+      });
+    }
   }
 
   // 2. Unit Sale Price (USP)
   const uspMatch = text.match(USP_PATTERN);
   if (uspMatch) {
     const rawUnit = uspMatch[2].toLowerCase();
-    return {
+    matches.push({
       fieldName: 'unit_sale_price',
       parsed: {
         ...base,
@@ -191,14 +193,14 @@ export function parseBlock(block) {
           currency: 'INR',
         },
       },
-    };
+    });
   }
 
   // 3. Net Quantity
   const qtyMatch = text.match(NET_QTY_PATTERN);
   if (qtyMatch) {
     const unit = normalizeUnit(qtyMatch[2]);
-    return {
+    matches.push({
       fieldName: 'net_quantity',
       parsed: {
         ...base,
@@ -208,7 +210,7 @@ export function parseBlock(block) {
           isStandardUnit: ['g', 'kg', 'ml', 'l', 'm', 'cm', 'number'].includes(unit),
         },
       },
-    };
+    });
   }
 
   // 4. Manufacturing Date
@@ -217,7 +219,7 @@ export function parseBlock(block) {
     const month = parseInt(mfgNumMatch[2], 10);
     const year = normalizeYear(mfgNumMatch[3]);
     if (month >= 1 && month <= 12) {
-      return {
+      matches.push({
         fieldName: 'mfg_date',
         parsed: {
           ...base,
@@ -228,32 +230,32 @@ export function parseBlock(block) {
             formatted: `${String(month).padStart(2, '0')}/${year}`,
           },
         },
-      };
+      });
     }
-  }
-
-  const mfgTextMatch = text.match(MFG_TEXT_PATTERN);
-  if (mfgTextMatch) {
-    const monthKey = mfgTextMatch[1].toLowerCase().slice(0, 3);
-    const month = MONTH_MAP[monthKey] || 1;
-    const year = normalizeYear(mfgTextMatch[2]);
-    return {
-      fieldName: 'mfg_date',
-      parsed: {
-        ...base,
-        normalizedValue: {
-          month,
-          year,
-          formatted: `${String(month).padStart(2, '0')}/${year}`,
+  } else {
+    const mfgTextMatch = text.match(MFG_TEXT_PATTERN);
+    if (mfgTextMatch) {
+      const monthKey = mfgTextMatch[1].toLowerCase().slice(0, 3);
+      const month = MONTH_MAP[monthKey] || 1;
+      const year = normalizeYear(mfgTextMatch[2]);
+      matches.push({
+        fieldName: 'mfg_date',
+        parsed: {
+          ...base,
+          normalizedValue: {
+            month,
+            year,
+            formatted: `${String(month).padStart(2, '0')}/${year}`,
+          },
         },
-      },
-    };
+      });
+    }
   }
 
   // 5. Expiry Date / Best Before
   const expDurationMatch = text.match(EXPIRY_DURATION_PATTERN);
   if (expDurationMatch) {
-    return {
+    matches.push({
       fieldName: 'expiry_date',
       parsed: {
         ...base,
@@ -264,48 +266,48 @@ export function parseBlock(block) {
           formatted: `Best before ${expDurationMatch[1]} ${expDurationMatch[2]} from mfg`,
         },
       },
-    };
-  }
-
-  const expNumMatch = text.match(EXPIRY_NUMERIC_PATTERN);
-  if (expNumMatch) {
-    const m = parseInt(expNumMatch[2], 10);
-    const y = normalizeYear(expNumMatch[3]);
-    if (m >= 1 && m <= 12) {
-      return {
-        fieldName: 'expiry_date',
-        parsed: {
-          ...base,
-          normalizedValue: {
-            day: expNumMatch[1] ? parseInt(expNumMatch[1], 10) : null,
-            month: m,
-            year: y,
-            isDuration: false,
-            formatted: `${String(m).padStart(2, '0')}/${y}`,
+    });
+  } else {
+    const expNumMatch = text.match(EXPIRY_NUMERIC_PATTERN);
+    if (expNumMatch) {
+      const m = parseInt(expNumMatch[2], 10);
+      const y = normalizeYear(expNumMatch[3]);
+      if (m >= 1 && m <= 12) {
+        matches.push({
+          fieldName: 'expiry_date',
+          parsed: {
+            ...base,
+            normalizedValue: {
+              day: expNumMatch[1] ? parseInt(expNumMatch[1], 10) : null,
+              month: m,
+              year: y,
+              isDuration: false,
+              formatted: `${String(m).padStart(2, '0')}/${y}`,
+            },
           },
-        },
-      };
+        });
+      }
+    } else {
+      const expTextMatch = text.match(EXPIRY_TEXT_PATTERN);
+      if (expTextMatch) {
+        const monthKey = expTextMatch[1].toLowerCase().slice(0, 3);
+        const m = MONTH_MAP[monthKey] || 1;
+        const y = normalizeYear(expTextMatch[2]);
+        matches.push({
+          fieldName: 'expiry_date',
+          parsed: {
+            ...base,
+            normalizedValue: {
+              day: null,
+              month: m,
+              year: y,
+              isDuration: false,
+              formatted: `${String(m).padStart(2, '0')}/${y}`,
+            },
+          },
+        });
+      }
     }
-  }
-
-  const expTextMatch = text.match(EXPIRY_TEXT_PATTERN);
-  if (expTextMatch) {
-    const monthKey = expTextMatch[1].toLowerCase().slice(0, 3);
-    const m = MONTH_MAP[monthKey] || 1;
-    const y = normalizeYear(expTextMatch[2]);
-    return {
-      fieldName: 'expiry_date',
-      parsed: {
-        ...base,
-        normalizedValue: {
-          day: null,
-          month: m,
-          year: y,
-          isDuration: false,
-          formatted: `${String(m).padStart(2, '0')}/${y}`,
-        },
-      },
-    };
   }
 
   // 6. Country of Origin
@@ -313,7 +315,7 @@ export function parseBlock(block) {
   if (originMatch) {
     const country = originMatch[1].trim();
     const isDomestic = /^india$/i.test(country);
-    return {
+    matches.push({
       fieldName: 'country_of_origin',
       parsed: {
         ...base,
@@ -322,13 +324,13 @@ export function parseBlock(block) {
           isDomestic,
         },
       },
-    };
+    });
   }
 
   // 7. Generic / Common Name
   const genericMatch = text.match(GENERIC_NAME_PATTERN);
   if (genericMatch) {
-    return {
+    matches.push({
       fieldName: 'generic_name',
       parsed: {
         ...base,
@@ -336,33 +338,17 @@ export function parseBlock(block) {
           name: genericMatch[1].trim(),
         },
       },
-    };
+    });
   }
 
-  // 8. Explicit Manufacturer / Packer / Importer Address (when explicit role lead-in exists)
+  // 8. Explicit Manufacturer / Packer / Importer Address & Customer Care
   const mfgAddrMatch = text.match(MFG_ADDRESS_PATTERN);
   const pinMatch = text.match(INDIAN_PINCODE_PATTERN);
   const phone = text.match(PHONE_PATTERN);
   const email = text.match(EMAIL_PATTERN);
   const careAddress = text.match(CARE_ADDRESS_PATTERN);
 
-  // Check Customer Care BEFORE pinMatch-only fallback so a care address with a PIN
-  // is not misclassified as the manufacturer block.
-  if (!mfgAddrMatch && (phone || email || careAddress)) {
-    return {
-      fieldName: 'customer_care',
-      parsed: {
-        ...base,
-        normalizedValue: {
-          phone: phone ? phone[0] : null,
-          email: email ? email[0] : null,
-          address: careAddress ? careAddress[1].trim() : null,
-        },
-      },
-    };
-  }
-
-  if (mfgAddrMatch || pinMatch) {
+  if (mfgAddrMatch || (pinMatch && !careAddress && !phone && !email)) {
     const fullText = text.trim();
     const roleMatch = fullText.match(/(mfg|manufactured|pkd|packed|marketed|imported)/i);
     let role = 'manufacturer';
@@ -373,7 +359,6 @@ export function parseBlock(block) {
       else if (r.startsWith('imp')) role = 'importer';
     }
 
-    // Detect state if mentioned
     let detectedState = null;
     for (const state of INDIAN_STATES) {
       if (new RegExp(`\\b${state}\\b`, 'i').test(fullText)) {
@@ -384,7 +369,7 @@ export function parseBlock(block) {
 
     const pincode = pinMatch ? pinMatch[1].replace(/\s/g, '') : null;
 
-    return {
+    matches.push({
       fieldName: 'manufacturer',
       parsed: {
         ...base,
@@ -397,12 +382,11 @@ export function parseBlock(block) {
           hasPincode: Boolean(pincode),
         },
       },
-    };
+    });
   }
 
-  // 9. Customer Care fallback
-  if (phone || email || careAddress) {
-    return {
+  if (phone || email || (careAddress && careAddress[1]?.trim())) {
+    matches.push({
       fieldName: 'customer_care',
       parsed: {
         ...base,
@@ -410,10 +394,14 @@ export function parseBlock(block) {
         normalizedValue: {
           phone: phone ? phone[0] : null,
           email: email ? email[0] : null,
-          address: careAddress ? careAddress[1].trim() : null,
+          address: careAddress && careAddress[1]?.trim() ? careAddress[1].trim() : null,
         },
       },
-    };
+    });
+  }
+
+  if (matches.length > 0) {
+    return matches;
   }
 
   // 10. Neuro-Symbolic ML Hybrid Recovery:
@@ -431,9 +419,9 @@ export function parseBlock(block) {
 
     if (mlField === 'MRP') {
       const numMatch = text.match(/(?:rs\.?|₹|inr)?\s*([\d,]+(?:\.\d{1,2})?)/i);
-      const inclTaxes = /incl(?:usive)?\.?\s*(?:of\s+)?all\s+tax/i.test(text);
+      const inclTaxes = TAX_CLAUSE_PATTERN.test(text);
       if (numMatch) {
-        return {
+        return [{
           fieldName: 'mrp',
           parsed: {
             ...hybridBase,
@@ -443,7 +431,7 @@ export function parseBlock(block) {
               inclTaxes,
             },
           },
-        };
+        }];
       }
     }
 
@@ -451,7 +439,7 @@ export function parseBlock(block) {
       const qMatch = text.match(NET_QTY_SHORT_PATTERN) || text.match(/([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|ml|cm|mm|m|oz|lb|nos?|pcs|units?)\b/i);
       if (qMatch) {
         const unit = normalizeUnit(qMatch[2]);
-        return {
+        return [{
           fieldName: 'net_quantity',
           parsed: {
             ...hybridBase,
@@ -461,7 +449,7 @@ export function parseBlock(block) {
               isStandardUnit: ['g', 'kg', 'ml', 'l', 'm', 'cm', 'number'].includes(unit),
             },
           },
-        };
+        }];
       }
     }
 
@@ -469,7 +457,7 @@ export function parseBlock(block) {
       const uMatch = text.match(/([\d,]+(?:\.\d{1,4})?)\s*(?:\/|per\s+)\s*(g|kg|ml|l|cm|m|unit|units|nos?|pcs)\b/i);
       if (uMatch) {
         const rawUnit = uMatch[2].toLowerCase();
-        return {
+        return [{
           fieldName: 'unit_sale_price',
           parsed: {
             ...hybridBase,
@@ -480,7 +468,7 @@ export function parseBlock(block) {
               currency: 'INR',
             },
           },
-        };
+        }];
       }
     }
 
@@ -495,7 +483,7 @@ export function parseBlock(block) {
       }
       const pMatch = fullText.match(INDIAN_PINCODE_PATTERN);
       const pincode = pMatch ? pMatch[1].replace(/\s/g, '') : null;
-      return {
+      return [{
         fieldName: 'manufacturer',
         parsed: {
           ...hybridBase,
@@ -508,11 +496,11 @@ export function parseBlock(block) {
             hasPincode: Boolean(pincode),
           },
         },
-      };
+      }];
     }
 
     if (mlField === 'GENERIC_NAME' && text.trim().length >= 3) {
-      return {
+      return [{
         fieldName: 'generic_name',
         parsed: {
           ...hybridBase,
@@ -520,13 +508,13 @@ export function parseBlock(block) {
             name: text.trim(),
           },
         },
-      };
+      }];
     }
 
     if (mlField === 'COUNTRY_OF_ORIGIN') {
       const cleaned = text.replace(/^(?:country\s+of\s+origin|made\s+in|product\s+of|origin)\s*:?\s*/i, '').trim();
       if (cleaned.length >= 3) {
-        return {
+        return [{
           fieldName: 'country_of_origin',
           parsed: {
             ...hybridBase,
@@ -535,7 +523,7 @@ export function parseBlock(block) {
               isDomestic: /^india$/i.test(cleaned),
             },
           },
-        };
+        }];
       }
     }
 
@@ -545,7 +533,7 @@ export function parseBlock(block) {
         const month = parseInt(dm[2], 10);
         const year = normalizeYear(dm[3]);
         if (month >= 1 && month <= 12) {
-          return {
+          return [{
             fieldName: 'mfg_date',
             parsed: {
               ...hybridBase,
@@ -556,7 +544,7 @@ export function parseBlock(block) {
                 formatted: `${String(month).padStart(2, '0')}/${year}`,
               },
             },
-          };
+          }];
         }
       }
     }
@@ -567,7 +555,7 @@ export function parseBlock(block) {
         const month = parseInt(dm[2], 10);
         const year = normalizeYear(dm[3]);
         if (month >= 1 && month <= 12) {
-          return {
+          return [{
             fieldName: 'expiry_date',
             parsed: {
               ...hybridBase,
@@ -579,13 +567,20 @@ export function parseBlock(block) {
                 formatted: `${String(month).padStart(2, '0')}/${year}`,
               },
             },
-          };
+          }];
         }
       }
     }
   }
 
-  return null;
+  return [];
+}
+
+/**
+ * Parses a single OCR text block into its primary declaration field.
+ */
+export function parseBlock(block) {
+  return parseBlockFields(block)[0] || null;
 }
 
 /**
@@ -597,45 +592,145 @@ export function parseBlock(block) {
  * @returns {Object} Map of fieldName -> { rawText, normalizedValue, boundingBox, confidence }
  */
 export function normalizeDeclarations(textBlocks = []) {
+  const validBlocks = (textBlocks || []).filter((b) => b && b.text && String(b.text).trim());
   const declarations = {};
 
-  for (const block of textBlocks) {
-    if (!block || !block.text) continue;
-    const result = parseBlock(block);
-    if (!result) continue;
-
-    const { fieldName, parsed } = result;
-
+  function mergeParsed(fieldName, parsed) {
     if (!declarations[fieldName]) {
       declarations[fieldName] = parsed;
-    } else {
-      // Smart field merging for multi-line or split detections
-      if (fieldName === 'customer_care') {
-        const existing = declarations.customer_care;
-        declarations.customer_care = {
-          ...existing,
-          rawText: `${existing.rawText} | ${parsed.rawText}`,
-          confidence: Math.max(existing.confidence, parsed.confidence),
+      return;
+    }
+
+    if (fieldName === 'customer_care') {
+      const existing = declarations.customer_care;
+      declarations.customer_care = {
+        ...existing,
+        rawText: existing.rawText === parsed.rawText ? existing.rawText : `${existing.rawText} | ${parsed.rawText}`,
+        confidence: Math.max(existing.confidence, parsed.confidence),
+        normalizedValue: {
+          phone: parsed.normalizedValue.phone || existing.normalizedValue.phone,
+          email: parsed.normalizedValue.email || existing.normalizedValue.email,
+          address: parsed.normalizedValue.address || existing.normalizedValue.address,
+        },
+      };
+    } else if (fieldName === 'manufacturer') {
+      const existing = declarations.manufacturer;
+      if (!existing.normalizedValue.pincode && parsed.normalizedValue.pincode) {
+        declarations.manufacturer = {
+          ...parsed,
+          rawText: existing.rawText.includes(parsed.rawText)
+            ? parsed.rawText
+            : `${existing.rawText}\n${parsed.rawText}`,
           normalizedValue: {
-            phone: parsed.normalizedValue.phone || existing.normalizedValue.phone,
-            email: parsed.normalizedValue.email || existing.normalizedValue.email,
-            address: parsed.normalizedValue.address || existing.normalizedValue.address,
+            ...parsed.normalizedValue,
+            name: existing.normalizedValue.name || parsed.normalizedValue.name,
+            address: `${existing.normalizedValue.address}, ${parsed.normalizedValue.address}`,
+          },
+          confidence: Math.max(existing.confidence, parsed.confidence),
+        };
+      } else if (parsed.confidence > existing.confidence) {
+        declarations.manufacturer = parsed;
+      }
+    } else if (
+      fieldName === 'mrp' &&
+      !declarations.mrp.normalizedValue.inclTaxes &&
+      parsed.normalizedValue.inclTaxes
+    ) {
+      declarations.mrp = parsed;
+    } else if (parsed.confidence > declarations[fieldName].confidence) {
+      declarations[fieldName] = parsed;
+    }
+  }
+
+  // Pass 1: Extract all declarations present on each individual block
+  for (const block of validBlocks) {
+    const results = parseBlockFields(block);
+    for (const { fieldName, parsed } of results) {
+      mergeParsed(fieldName, parsed);
+    }
+  }
+
+  // Pass 2: Multi-line adjacent stitching (2-block & 3-block spans) for split labels
+  // e.g. "MRP Rs. 50" + "(Inclusive of all taxes)", or "Manufactured by:" + "Company" + "PIN"
+  for (let i = 0; i < validBlocks.length; i += 1) {
+    const b1 = validBlocks[i];
+    const b2 = validBlocks[i + 1];
+    const b3 = validBlocks[i + 2];
+
+    if (b2) {
+      const pairText = `${b1.text.trim()} ${b2.text.trim()}`;
+      const pairBlock = {
+        ...b1,
+        text: pairText,
+        confidence: Math.min(Number(b1.confidence ?? 0.9), Number(b2.confidence ?? 0.9)),
+      };
+      const pairMatches = parseBlockFields(pairBlock);
+      for (const { fieldName, parsed } of pairMatches) {
+        if (!declarations[fieldName]) {
+          mergeParsed(fieldName, parsed);
+        } else if (fieldName === 'mrp' && !declarations.mrp.normalizedValue.inclTaxes && parsed.normalizedValue.inclTaxes) {
+          mergeParsed('mrp', parsed);
+        } else if (fieldName === 'manufacturer' && !declarations.manufacturer.normalizedValue.pincode && parsed.normalizedValue.pincode) {
+          mergeParsed('manufacturer', parsed);
+        }
+      }
+    }
+
+    if (b2 && b3) {
+      const t1 = b1.text.trim();
+      if (/^(?:mfg|manufactured|packed|pkd|marketed|imported)/i.test(t1)) {
+        const triText = `${t1} ${b2.text.trim()} ${b3.text.trim()}`;
+        const triBlock = {
+          ...b1,
+          text: triText,
+          confidence: Math.min(
+            Number(b1.confidence ?? 0.9),
+            Number(b2.confidence ?? 0.9),
+            Number(b3.confidence ?? 0.9)
+          ),
+        };
+        const triMatches = parseBlockFields(triBlock);
+        for (const { fieldName, parsed } of triMatches) {
+          if (fieldName === 'manufacturer' && (!declarations.manufacturer || !declarations.manufacturer.normalizedValue.pincode)) {
+            mergeParsed('manufacturer', parsed);
+          }
+        }
+      }
+    }
+  }
+
+  // Pass 3: Standalone tax-clause block upgrade for split MRP + "(Inclusive of all taxes)" anywhere on same surface
+  if (declarations.mrp && !declarations.mrp.normalizedValue.inclTaxes) {
+    const taxBlock = validBlocks.find((b) => TAX_CLAUSE_PATTERN.test(b.text));
+    if (taxBlock) {
+      declarations.mrp = {
+        ...declarations.mrp,
+        rawText: `${declarations.mrp.rawText} ${taxBlock.text.trim()}`,
+        normalizedValue: {
+          ...declarations.mrp.normalizedValue,
+          inclTaxes: true,
+        },
+      };
+    }
+  }
+
+  // Pass 4: Standalone concise Net Quantity fallback (e.g. "200 g" or "500 ml" printed without "Net Wt" prefix)
+  if (!declarations.net_quantity) {
+    for (const block of validBlocks) {
+      const m = block.text.trim().match(NET_QTY_SHORT_PATTERN);
+      if (m) {
+        const unit = normalizeUnit(m[2]);
+        declarations.net_quantity = {
+          rawText: block.text,
+          confidence: block.confidence,
+          boundingBox: block.bounding_box,
+          normalizedValue: {
+            magnitude: parseFloat(m[1].replace(/,/g, '')),
+            unit,
+            isStandardUnit: ['g', 'kg', 'ml', 'l', 'm', 'cm', 'number'].includes(unit),
           },
         };
-      } else if (fieldName === 'manufacturer') {
-        const existing = declarations.manufacturer;
-        // If current block adds a missing PIN code, enrich the declaration
-        if (!existing.normalizedValue.pincode && parsed.normalizedValue.pincode) {
-          declarations.manufacturer = {
-            ...parsed,
-            rawText: `${existing.rawText}\n${parsed.rawText}`,
-            confidence: Math.max(existing.confidence, parsed.confidence),
-          };
-        } else if (parsed.confidence > existing.confidence) {
-          declarations.manufacturer = parsed;
-        }
-      } else if (parsed.confidence > declarations[fieldName].confidence) {
-        declarations[fieldName] = parsed;
+        break;
       }
     }
   }

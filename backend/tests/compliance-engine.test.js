@@ -104,6 +104,34 @@ describe('Normalizer — Unit Sale Price', () => {
   });
 });
 
+describe('Normalizer — Multi-Field & Split Multi-Line Recovery', () => {
+  test('extracts multiple declarations packed onto a single OCR line', () => {
+    const blocks = [makeBlock('MRP Rs. 120.00 (incl. of all taxes)  Net Wt: 200 g')];
+    const decls = normalizeDeclarations(blocks);
+    expect(decls.mrp.normalizedValue.amount).toBe(120);
+    expect(decls.mrp.normalizedValue.inclTaxes).toBe(true);
+    expect(decls.net_quantity.normalizedValue.magnitude).toBe(200);
+    expect(decls.net_quantity.normalizedValue.unit).toBe('g');
+  });
+
+  test('stitches split MRP + inclusive taxes and multi-line Manufacturer + PIN blocks', () => {
+    const blocks = [
+      makeBlock('MRP Rs. 75.00'),
+      makeBlock('(Inclusive of all taxes)'),
+      makeBlock('Manufactured by:'),
+      makeBlock('Acme Biscuits Pvt Ltd, Sector 5'),
+      makeBlock('Bengaluru, Karnataka - 560058'),
+      makeBlock('250 g'),
+    ];
+    const decls = normalizeDeclarations(blocks);
+    expect(decls.mrp.normalizedValue.amount).toBe(75);
+    expect(decls.mrp.normalizedValue.inclTaxes).toBe(true);
+    expect(decls.manufacturer.normalizedValue.pincode).toBe('560058');
+    expect(decls.net_quantity.normalizedValue.magnitude).toBe(250);
+    expect(decls.net_quantity.normalizedValue.unit).toBe('g');
+  });
+});
+
 describe('isConfident', () => {
   test('returns true at threshold', () => {
     expect(isConfident({ confidence: MIN_CONFIDENCE_THRESHOLD })).toBe(true);

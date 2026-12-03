@@ -131,3 +131,44 @@ def preprocess(image: np.ndarray, binarize: bool = False) -> np.ndarray:
         return adaptive_threshold(deskewed)
 
     return deskewed
+
+
+def preprocess_color_ocr(image: np.ndarray, enhance_resolution: bool = False) -> tuple[np.ndarray, float]:
+    """
+    Color-preserving OCR preprocessing tuned for small-print packaging labels.
+
+    Unlike heavy bilateral + grayscale preprocessing (which erases thin strokes and
+    collapses colored text onto colored backgrounds), this pipeline:
+      1. Optionally upscales small/low-res inputs gently up to 1280px max dim
+      2. Enhances local lighting contrast in LAB L-channel (preserving hue contrast)
+      3. Applies mild unsharp masking to sharpen small declaration characters
+      4. Corrects slight rotational tilt (+/- 0.5 to 15 degrees) without cropping
+    Returns (processed_bgr, upscaling_factor).
+    """
+    work = image
+    up_scale = 1.0
+    h, w = work.shape[:2]
+
+    if enhance_resolution and max(h, w) < 1200:
+        up_scale = min(1.5, 1280.0 / float(max(1, max(h, w))))
+        if up_scale > 1.05:
+            work = cv2.resize(
+                work,
+                (max(1, int(round(w * up_scale))), max(1, int(round(h * up_scale)))),
+                interpolation=cv2.INTER_CUBIC,
+            )
+
+    if len(work.shape) == 3 and work.shape[2] >= 3:
+        lab = cv2.cvtColor(work, cv2.COLOR_BGR2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        l_eq = clahe.apply(l_ch)
+        enhanced = cv2.cvtColor(cv2.merge((l_eq, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+    else:
+        enhanced = apply_clahe(work, clip_limit=2.0)
+
+    # Light unsharp mask sharpens 1-2px font strokes instead of blurring them away
+    blurred = cv2.GaussianBlur(enhanced, (0, 0), sigmaX=1.0)
+    sharpened = cv2.addWeighted(enhanced, 1.35, blurred, -0.35, 0)
+    deskewed = deskew(sharpened)
+    return deskewed, up_scale

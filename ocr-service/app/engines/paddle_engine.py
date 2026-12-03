@@ -28,9 +28,13 @@ class PaddleOCREngine(AbstractOCREngine):
             lang="en",               # English primary; numbers and Hindi transliterations
             use_gpu=use_gpu,
             show_log=False,
-            det_limit_side_len=480,  # Limits max detection dimension to prevent RAM spikes
+            det_limit_side_len=960,  # Preserves fine declaration print (Ingredients, PIN, Mfg)
             det_limit_type="max",
-            rec_batch_num=1,         # Batch size 1 prevents recognition memory explosion
+            det_db_thresh=0.22,
+            det_db_box_thresh=0.45,
+            det_db_unclip_ratio=1.8,
+            drop_score=0.35,
+            rec_batch_num=2,
         )
 
     def extract(self, image: np.ndarray) -> list[TextBlock]:
@@ -69,4 +73,5 @@ class PaddleOCREngine(AbstractOCREngine):
                     ),
                     estimated_font_height_px=float(max(ys) - min(ys)),
                 ))
+        blocks.sort(key=lambda b: (b.bounding_box.y_min // 14, b.bounding_box.x_min))
         return blocks
