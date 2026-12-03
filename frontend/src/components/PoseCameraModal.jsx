@@ -80,14 +80,27 @@ export default function PoseCameraModal({
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: { ideal: mode },
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
+            width: { ideal: 2560 },
+            height: { ideal: 1440 },
           },
           audio: false,
         });
       } catch {
         // Fallback for older webcams that reject ideal constraints
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+
+      // Request continuous autofocus when supported by the camera hardware
+      const videoTrack = stream.getVideoTracks()?.[0];
+      if (videoTrack?.getCapabilities && videoTrack?.applyConstraints) {
+        try {
+          const caps = videoTrack.getCapabilities();
+          if (Array.isArray(caps?.focusMode) && caps.focusMode.includes('continuous')) {
+            await videoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+          }
+        } catch {
+          /* Ignore unsupported hardware constraint */
+        }
       }
 
       streamRef.current = stream;
@@ -151,7 +164,7 @@ export default function PoseCameraModal({
         onCaptureImage?.(file, selectedPanelType);
       },
       'image/jpeg',
-      0.92
+      0.96
     );
   }, [onCaptureImage, selectedPanelType, poseState.predictedSide]);
 

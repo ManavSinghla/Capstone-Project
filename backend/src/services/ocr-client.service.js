@@ -34,6 +34,10 @@ export async function sendImageToOcrService(filePath, panelType = 'PDP', calibra
     const formData = new FormData();
     formData.append('file', fileBlob, fileName);
     formData.append('panel_type', panelType);
+    formData.append(
+      'enhance_resolution',
+      String(calibrationOptions?.enhanceResolution !== false)
+    );
     if (calibrationOptions?.height_cm) {
       formData.append('package_height_cm', String(calibrationOptions.height_cm));
     }

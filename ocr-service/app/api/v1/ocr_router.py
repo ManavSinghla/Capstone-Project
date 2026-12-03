@@ -58,7 +58,7 @@ async def process_image(
     request: Request,
     file: UploadFile = File(...),
     panel_type: PanelType = Form(PanelType.PDP),
-    enhance_resolution: bool = Form(False),
+    enhance_resolution: bool = Form(True),
     package_height_cm: Optional[float] = Form(None),
     package_width_cm: Optional[float] = Form(None),
     package_shape: str = Form("RECTANGULAR"),
