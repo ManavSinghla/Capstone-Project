@@ -1,7 +1,11 @@
 {
-  "pipeline_name": "Neuro-Symbolic Legal Metrology Compliance Engine",
+  "pipeline_name": "Uncertainty-Aware Neuro-Symbolic Legal Metrology Engine",
+  "evaluation_disclaimer": "Metrics below reflect performance on our curated entity-disjoint synthetic + OpenFoodFacts/Flipkart entity benchmark. Real-world camera photograph accuracy must be benchmarked separately.",
   "datasets": {
     "seed": 42,
+    "benchmark_scope": "SYNTHETIC_AND_OPEN_ENTITY_AUGMENTED",
+    "split_strategy": "Disjoint entity-group and phrasing-template partitioning before sample generation & OCR noise injection",
+    "limitations_note": "Benchmark validates OCR-text classification and layout heuristics on entity-disjoint splits; independent real-world packaging photograph benchmark (IndiaPack-Real) should be evaluated separately.",
     "source_datasets": [
       {
         "name": "FoodIntake/openfoodfacts_package_weights",
@@ -20,39 +24,45 @@
       }
     ],
     "declaration_dataset": {
-      "total_samples": 4700,
+      "total_samples": 4704,
       "splits": {
         "train": 3290,
-        "val": 702,
-        "test": 708
+        "val": 707,
+        "test": 707
       },
       "num_classes": 10,
       "class_distribution": {
-        "GENERIC_NAME": 450,
-        "UNIT_SALE_PRICE": 450,
-        "CUSTOMER_CARE": 450,
-        "EXPIRY_DATE": 450,
-        "MRP": 500,
-        "OTHER_NOISE": 550,
-        "MFG_DATE": 450,
+        "UNIT_SALE_PRICE": 451,
         "NET_QUANTITY": 500,
-        "COUNTRY_OF_ORIGIN": 400,
-        "MANUFACTURER": 500
+        "MANUFACTURER": 500,
+        "CUSTOMER_CARE": 451,
+        "OTHER_NOISE": 549,
+        "EXPIRY_DATE": 451,
+        "MRP": 500,
+        "MFG_DATE": 451,
+        "GENERIC_NAME": 451,
+        "COUNTRY_OF_ORIGIN": 400
       }
     },
-    "dark_pattern_dataset": {
+    "visual_prominence_dataset": {
       "total_samples": 2100,
       "splits": {
         "train": 1469,
         "val": 314,
         "test": 317
       },
-      "num_classes": 3
+      "num_classes": 3,
+      "label_names": [
+        "CLEAR_PROMINENT",
+        "LOW_PROMINENCE_WARNING",
+        "POTENTIALLY_MISLEADING_PRESENTATION"
+      ]
     }
   },
   "models": {
     "declaration_classifier": {
-      "model_type": "TfidfFeatureUnion(Word[1,2]+CharWB[3,5]) + Calibrated LogisticRegression",
+      "model_type": "TfidfFeatureUnion(Word[1,2]+CharWB[3,5]) + LogisticRegression (Multinomial Log-Loss)",
+      "benchmark_scope": "Entity-disjoint synthetic + OpenFoodFacts/Flipkart entity benchmark",
       "num_classes": 10,
       "classes": [
         "COUNTRY_OF_ORIGIN",
@@ -66,27 +76,30 @@
         "OTHER_NOISE",
         "UNIT_SALE_PRICE"
       ],
-      "cv_5fold_macro_f1_mean": 0.9964,
-      "cv_5fold_macro_f1_std": 0.0037,
-      "val_accuracy": 0.9957,
-      "val_macro_f1": 0.9956,
+      "cv_5fold_macro_f1_mean": 0.9955,
+      "cv_5fold_macro_f1_std": 0.0013,
+      "val_accuracy": 0.9887,
+      "val_macro_f1": 0.9888,
       "test_metrics": {
-        "ml_accuracy": 0.9958,
-        "ml_macro_f1": 0.9958,
-        "ml_weighted_f1": 0.9958,
-        "regex_baseline_accuracy": 0.7316,
-        "regex_baseline_macro_f1": 0.7656,
-        "hybrid_accuracy": 0.9605,
-        "hybrid_macro_f1": 0.9629,
-        "noisy_ocr_subset_count": 238,
-        "noisy_regex_macro_f1": 0.7102,
-        "noisy_ml_macro_f1": 0.9915
+        "ml_accuracy": 0.983,
+        "ml_macro_f1": 0.9832,
+        "ml_weighted_f1": 0.9831,
+        "test_log_loss": 0.1494,
+        "selective_coverage_at_0_65": 0.9222,
+        "selective_accuracy_at_0_65": 0.9923,
+        "regex_baseline_accuracy": 0.7171,
+        "regex_baseline_macro_f1": 0.7221,
+        "hybrid_accuracy": 0.9675,
+        "hybrid_macro_f1": 0.9709,
+        "noisy_ocr_subset_count": 227,
+        "noisy_regex_macro_f1": 0.6963,
+        "noisy_ml_macro_f1": 0.979
       },
       "per_class_report": {
         "COUNTRY_OF_ORIGIN": {
           "precision": 1.0,
-          "recall": 1.0,
-          "f1_score": 1.0,
+          "recall": 0.9833,
+          "f1_score": 0.9916,
           "support": 60
         },
         "CUSTOMER_CARE": {
@@ -96,15 +109,15 @@
           "support": 68
         },
         "EXPIRY_DATE": {
-          "precision": 1.0,
+          "precision": 0.9855,
           "recall": 1.0,
-          "f1_score": 1.0,
+          "f1_score": 0.9927,
           "support": 68
         },
         "GENERIC_NAME": {
-          "precision": 0.9714,
-          "recall": 1.0,
-          "f1_score": 0.9855,
+          "precision": 0.9429,
+          "recall": 0.9706,
+          "f1_score": 0.9565,
           "support": 68
         },
         "MANUFACTURER": {
@@ -115,8 +128,8 @@
         },
         "MFG_DATE": {
           "precision": 1.0,
-          "recall": 1.0,
-          "f1_score": 1.0,
+          "recall": 0.9853,
+          "f1_score": 0.9926,
           "support": 68
         },
         "MRP": {
@@ -127,20 +140,20 @@
         },
         "NET_QUANTITY": {
           "precision": 1.0,
-          "recall": 0.9867,
-          "f1_score": 0.9933,
+          "recall": 0.9333,
+          "f1_score": 0.9655,
           "support": 75
         },
         "OTHER_NOISE": {
-          "precision": 1.0,
-          "recall": 1.0,
-          "f1_score": 1.0,
-          "support": 83
+          "precision": 0.9759,
+          "recall": 0.9878,
+          "f1_score": 0.9818,
+          "support": 82
         },
         "UNIT_SALE_PRICE": {
-          "precision": 0.9855,
+          "precision": 0.9315,
           "recall": 1.0,
-          "f1_score": 0.9927,
+          "f1_score": 0.9645,
           "support": 68
         }
       },
@@ -159,10 +172,10 @@
         ],
         "matrix": [
           [
-            60,
+            59,
             0,
             0,
-            0,
+            1,
             0,
             0,
             0,
@@ -198,12 +211,12 @@
             0,
             0,
             0,
-            68,
+            66,
             0,
             0,
             0,
             0,
-            0,
+            2,
             0
           ],
           [
@@ -221,10 +234,10 @@
           [
             0,
             0,
+            1,
             0,
             0,
-            0,
-            68,
+            67,
             0,
             0,
             0,
@@ -234,24 +247,12 @@
             0,
             0,
             0,
-            1,
+            2,
             0,
             0,
             73,
             0,
             0,
-            1
-          ],
-          [
-            0,
-            0,
-            0,
-            1,
-            0,
-            0,
-            0,
-            74,
-            0,
             0
           ],
           [
@@ -262,8 +263,20 @@
             0,
             0,
             0,
+            70,
             0,
-            83,
+            5
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            81,
             0
           ],
           [
@@ -281,8 +294,9 @@
         ]
       }
     },
-    "dark_pattern_prominence_scorer": {
+    "visual_prominence_scorer": {
       "model_type": "StandardScaler + 2-Layer ReLU MLP (32 -> 16 -> 3)",
+      "benchmark_scope": "Synthetic visual layout heuristic benchmark (requires separate human-annotated camera evaluation for real-world claims)",
       "features": [
         "font_ratio_vs_title",
         "rule7_min_height_ratio",
@@ -298,55 +312,126 @@
       "classes": [
         "CLEAR_PROMINENT",
         "LOW_PROMINENCE_WARNING",
-        "DECEPTIVE_DARK_PATTERN"
+        "POTENTIALLY_MISLEADING_PRESENTATION"
       ],
-      "cv_5fold_macro_f1_mean": 0.9845,
-      "cv_5fold_macro_f1_std": 0.008,
-      "val_accuracy": 0.9745,
-      "val_macro_f1": 0.9654,
-      "test_accuracy": 0.9937,
-      "test_macro_f1": 0.9915,
+      "cv_5fold_macro_f1_mean": 0.9661,
+      "cv_5fold_macro_f1_std": 0.0127,
+      "val_accuracy": 0.9713,
+      "val_macro_f1": 0.9598,
+      "test_accuracy": 0.9874,
+      "test_macro_f1": 0.9828,
       "per_class_report": {
         "CLEAR_PROMINENT": {
           "precision": 1.0,
           "recall": 1.0,
           "f1_score": 1.0,
-          "support": 161
+          "support": 162
         },
         "LOW_PROMINENCE_WARNING": {
           "precision": 1.0,
-          "recall": 0.9744,
-          "f1_score": 0.987,
-          "support": 78
+          "recall": 0.9506,
+          "f1_score": 0.9747,
+          "support": 81
         },
-        "DECEPTIVE_DARK_PATTERN": {
-          "precision": 0.975,
+        "POTENTIALLY_MISLEADING_PRESENTATION": {
+          "precision": 0.9487,
           "recall": 1.0,
-          "f1_score": 0.9873,
-          "support": 78
+          "f1_score": 0.9737,
+          "support": 74
         }
       },
       "confusion_matrix": {
         "labels": [
           "CLEAR_PROMINENT",
           "LOW_PROMINENCE_WARNING",
-          "DECEPTIVE_DARK_PATTERN"
+          "POTENTIALLY_MISLEADING_PRESENTATION"
         ],
         "matrix": [
           [
-            161,
+            162,
             0,
             0
           ],
           [
             0,
-            76,
-            2
+            77,
+            4
           ],
           [
             0,
             0,
-            78
+            74
+          ]
+        ]
+      }
+    },
+    "dark_pattern_prominence_scorer": {
+      "model_type": "StandardScaler + 2-Layer ReLU MLP (32 -> 16 -> 3)",
+      "benchmark_scope": "Synthetic visual layout heuristic benchmark (requires separate human-annotated camera evaluation for real-world claims)",
+      "features": [
+        "font_ratio_vs_title",
+        "rule7_min_height_ratio",
+        "ocr_confidence",
+        "edge_proximity_score",
+        "bbox_area_fraction",
+        "blur_score_norm",
+        "glare_percentage_norm",
+        "is_critical_economic_field",
+        "has_tax_clause",
+        "text_density"
+      ],
+      "classes": [
+        "CLEAR_PROMINENT",
+        "LOW_PROMINENCE_WARNING",
+        "POTENTIALLY_MISLEADING_PRESENTATION"
+      ],
+      "cv_5fold_macro_f1_mean": 0.9661,
+      "cv_5fold_macro_f1_std": 0.0127,
+      "val_accuracy": 0.9713,
+      "val_macro_f1": 0.9598,
+      "test_accuracy": 0.9874,
+      "test_macro_f1": 0.9828,
+      "per_class_report": {
+        "CLEAR_PROMINENT": {
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1_score": 1.0,
+          "support": 162
+        },
+        "LOW_PROMINENCE_WARNING": {
+          "precision": 1.0,
+          "recall": 0.9506,
+          "f1_score": 0.9747,
+          "support": 81
+        },
+        "POTENTIALLY_MISLEADING_PRESENTATION": {
+          "precision": 0.9487,
+          "recall": 1.0,
+          "f1_score": 0.9737,
+          "support": 74
+        }
+      },
+      "confusion_matrix": {
+        "labels": [
+          "CLEAR_PROMINENT",
+          "LOW_PROMINENCE_WARNING",
+          "POTENTIALLY_MISLEADING_PRESENTATION"
+        ],
+        "matrix": [
+          [
+            162,
+            0,
+            0
+          ],
+          [
+            0,
+            77,
+            4
+          ],
+          [
+            0,
+            0,
+            74
           ]
         ]
       }

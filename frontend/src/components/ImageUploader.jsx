@@ -114,7 +114,7 @@ export default function ImageUploader({
         </div>
         <p className="text-xs font-semibold text-slate-700">
           {isProcessing ? (
-            'Uploading & running OCR extraction...'
+            'Running OCR extraction (waking free-tier container if idle)...'
           ) : (
             <>
               Drop package photo here or <span className="text-blue-600 underline">browse</span>

@@ -17,6 +17,7 @@ import {
   processInspection,
   retryInspectionOcr,
   generatePdfReport,
+  warmupOcrService,
 } from './services/api';
 
 function validateDimensionsClient(shape, dims = {}) {
@@ -208,9 +209,10 @@ export default function App() {
     }
   }, []);
 
-  // Load initial demo preset on mount
+  // Load initial demo preset on mount and pre-warm OCR container
   useEffect(() => {
     loadDemoPreset(PRESETS[0]);
+    warmupOcrService();
   }, [loadDemoPreset]);
 
   // Clear state cleanly when switching to Real Inspection mode

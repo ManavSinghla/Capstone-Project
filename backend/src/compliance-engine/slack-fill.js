@@ -1,33 +1,35 @@
 /**
- * slack-fill.js — Deceptive Packaging & Shrinkflation Slack-Fill Analyzer
+ * slack-fill.js — Advisory Volumetric Headspace & Rule 23 Deceptive-Package Screening
  *
  * Statutory Legal Grounding:
- *   1. Rule 5 of Legal Metrology (Packaged Commodities) Rules, 2011:
- *      Prohibits packages from being sized, shaped, or filled in a manner
- *      calculated to deceive consumers regarding the true content.
+ *   1. Rule 23 of Legal Metrology (Packaged Commodities) Rules, 2011 (Deceptive Packages):
+ *      Prohibits packages designed, formed, or filled so as to give an exaggerated or
+ *      misleading impression of quantity, while recognizing technologically justified
+ *      headspace for product protection or filling machinery. (Rule 5 governs standard
+ *      quantities and is distinct from deceptive package shape/fill.)
  *   2. Section 2(9) & Section 2(47) of the Consumer Protection Act, 2019:
- *      Misleading representation and unfair trade practices regarding quantity and package size.
+ *      Consumer right to accurate quantity disclosures and unfair trade practices.
  *
- * Algorithmic Method:
- *   Calculates physical package volume (V_pkg) based on outer geometry.
- *   Estimates commodity displacement (V_comm) based on standard bulk densities.
- *   Calculates non-functional headspace / slack-fill percentage:
- *      Slack-Fill % = ((V_pkg - V_comm) / V_pkg) * 100
+ * IMPORTANT LIMITATION:
+ *   A packaging photograph + outer envelope dimensions CANNOT establish actual internal
+ *   cavity volume, actual net product volume, or whether headspace is functionally required.
+ *   This module emits an ADVISORY SCREENING SIGNAL for physical inspection triage only,
+ *   never a statutory proof of Rule 23 violation.
  */
 
-// Category bulk density benchmarks (grams per cm³ / ml per cm³)
+// Heuristic category bulk density assumptions (g/cm³ or ml/cm³)
 const COMMODITY_DENSITIES = {
-  chips: 0.18,          // Puffed / potato chips (high air dispersion)
-  snacks: 0.22,
-  biscuits: 0.72,       // Solid baked goods
-  chocolate: 0.85,      // Solid confectionery
-  powder: 0.60,         // Detergents / flour / coffee
-  oil: 0.92,            // Edible vegetable oils
-  liquid: 1.00,         // Water / beverages / juices
-  default: 0.65,
+  chips:     { density: 0.18, note: 'Heuristic benchmark: puffed snack chips (~0.18 g/cm³)', reasons: ['Nitrogen cushion for fragile chip protection', 'Product settling during transit'] },
+  snacks:    { density: 0.22, note: 'Heuristic benchmark: dry extruded snacks (~0.22 g/cm³)', reasons: ['Fragile snack cushioning', 'High-speed vertical form-fill-seal clearance'] },
+  biscuits:  { density: 0.72, note: 'Heuristic benchmark: baked biscuits/cookies (~0.72 g/cm³)', reasons: ['Internal tray/rib protection against breakage'] },
+  chocolate: { density: 0.85, note: 'Heuristic benchmark: solid confectionery (~0.85 g/cm³)', reasons: ['Thermal/foil wrapper clearance'] },
+  powder:    { density: 0.60, note: 'Heuristic benchmark: powders/flours (~0.60 g/cm³)', reasons: ['Post-fill powder settling', 'Auger filling headspace'] },
+  oil:       { density: 0.92, note: 'Heuristic benchmark: edible vegetable oil (~0.92 g/cm³)', reasons: ['Thermal liquid expansion allowance'] },
+  liquid:    { density: 1.00, note: 'Heuristic benchmark: aqueous beverage (~1.00 g/cm³)', reasons: ['Liquid thermal expansion & neck-space allowance'] },
+  default:   { density: 0.65, note: 'Generic dry-commodity fallback density (~0.65 g/cm³)', reasons: ['Packaging protection or machinery filling clearance'] },
 };
 
-function inferCommodityDensity(genericName = '', productName = '', unit = 'g') {
+function inferCommodityDensityInfo(genericName = '', productName = '', unit = 'g') {
   const text = `${genericName} ${productName}`.toLowerCase();
   if (text.includes('chip') || text.includes('crisp') || text.includes('puff')) return COMMODITY_DENSITIES.chips;
   if (text.includes('biscuit') || text.includes('cookie') || text.includes('cracker')) return COMMODITY_DENSITIES.biscuits;
@@ -38,13 +40,15 @@ function inferCommodityDensity(genericName = '', productName = '', unit = 'g') {
   }
   if (text.includes('powder') || text.includes('flour') || text.includes('atta') || text.includes('detergent')) return COMMODITY_DENSITIES.powder;
   if (text.includes('snack') || text.includes('namkeen')) return COMMODITY_DENSITIES.snacks;
-  return unit === 'ml' || unit === 'l' ? COMMODITY_DENSITIES.liquid : COMMODITY_DENSITIES.default;
+  return (unit === 'ml' || unit === 'l') ? COMMODITY_DENSITIES.liquid : COMMODITY_DENSITIES.default;
 }
 
 /**
- * Calculates physical package volume in cm³.
+ * Computes estimated outer envelope volume in cm³ and reports geometry source.
+ * Also preserves numeric return for backwards compatibility when called directly,
+ * while calculatePackageVolumeDetails exposes provenance.
  */
-export function calculatePackageVolume(shape = 'RECTANGULAR', dimensions = {}) {
+export function calculatePackageVolumeDetails(shape = 'RECTANGULAR', dimensions = {}) {
   const s = String(shape || 'RECTANGULAR').toUpperCase();
   if (s === 'CYLINDRICAL') {
     const h = parseFloat(dimensions.height_cm || dimensions.height || 0);
@@ -54,34 +58,42 @@ export function calculatePackageVolume(shape = 'RECTANGULAR', dimensions = {}) {
     if (d > 0) radius = d / 2;
     else if (c > 0) radius = c / (2 * Math.PI);
     if (h > 0 && radius > 0) {
-      return parseFloat((Math.PI * Math.pow(radius, 2) * h).toFixed(2));
+      return {
+        volumeCm3: parseFloat((Math.PI * Math.pow(radius, 2) * h).toFixed(2)),
+        geometrySource: 'USER_DECLARED_DIMENSIONS',
+      };
     }
   }
 
-  // Rectangular
   const h = parseFloat(dimensions.height_cm || dimensions.height || 0);
   const w = parseFloat(dimensions.width_cm || dimensions.width || 0);
   const depth = parseFloat(dimensions.depth_cm || dimensions.depth || 0);
   if (h > 0 && w > 0 && depth > 0) {
-    return parseFloat((h * w * depth).toFixed(2));
-  } else if (h > 0 && w > 0) {
-    // If depth omitted, estimate reasonable 3D envelope (depth = 0.3 * width)
-    return parseFloat((h * w * (w * 0.3)).toFixed(2));
+    return {
+      volumeCm3: parseFloat((h * w * depth).toFixed(2)),
+      geometrySource: 'USER_DECLARED_DIMENSIONS',
+    };
+  }
+  if (h > 0 && w > 0) {
+    return {
+      volumeCm3: parseFloat((h * w * (w * 0.3)).toFixed(2)),
+      geometrySource: 'PARTIAL_DIMENSION_ESTIMATE',
+    };
   }
 
-  return 450.0; // Standard fallback envelope (450 cm³)
+  return {
+    volumeCm3: null,
+    geometrySource: 'UNVERIFIED_MISSING_DIMENSIONS',
+  };
+}
+
+export function calculatePackageVolume(shape = 'RECTANGULAR', dimensions = {}) {
+  return calculatePackageVolumeDetails(shape, dimensions).volumeCm3 ?? 0;
 }
 
 /**
- * Evaluates slack-fill and shrinkflation risk.
- *
- * @param {Object} options
- * @param {string} options.packageShape
- * @param {Object} options.dimensions
- * @param {Object} options.netQuantityDecl - Extracted net quantity declaration
- * @param {string} options.genericName     - Commodity generic name
- * @param {string} options.productName     - Product brand / commercial name
- * @returns {Object} SlackFillAnalysis
+ * Advisory screening for excessive headspace / potential Rule 23 deceptive-package risk.
+ * Never claims statutory proof without physical internal-volume & net-content verification.
  */
 export function analyzeSlackFill({
   packageShape = 'RECTANGULAR',
@@ -90,68 +102,91 @@ export function analyzeSlackFill({
   genericName = '',
   productName = '',
 }) {
-  const packageVolumeCm3 = calculatePackageVolume(packageShape, dimensions);
+  const { volumeCm3: packageVolumeCm3, geometrySource } = calculatePackageVolumeDetails(packageShape, dimensions);
+  const statutoryCitation = 'Rule 23 of LM(PC) Rules 2011 (Deceptive Packages) · Sec. 2(9) & 2(47) CPA 2019';
 
-  let netMagnitude = 100;
-  let netUnit = 'g';
-
-  if (netQuantityDecl && netQuantityDecl.normalizedValue) {
-    const nv = netQuantityDecl.normalizedValue;
-    netMagnitude = parseFloat(nv.magnitude || 100);
-    netUnit = String(nv.unit || 'g').toLowerCase();
+  if (!packageVolumeCm3 || !netQuantityDecl?.normalizedValue?.magnitude) {
+    return {
+      packageVolumeCm3: packageVolumeCm3 || 0,
+      commodityVolumeCm3: 0,
+      slackFillPercentage: 0,
+      maxAllowableHeadspace: null,
+      screeningVerdict: 'SCREENING_UNAVAILABLE',
+      slackFillVerdict: 'SCREENING_UNAVAILABLE',
+      shrinkflationRisk: 'UNVERIFIED',
+      isDeceptive: false,
+      isScreeningEstimateOnly: true,
+      requiresPhysicalInspection: true,
+      geometrySource,
+      assumedDensityGPerCm3: null,
+      densityAssumptionNote: 'Requires both outer package dimensions and extracted net quantity.',
+      possibleFunctionalReasons: [],
+      statutoryCitation,
+      explanation:
+        'Volumetric headspace screening requires complete physical dimensions (height, width, depth/circumference) and extracted net quantity. Image inspection alone cannot assess Rule 23 deceptive packaging.',
+    };
   }
 
-  // Convert kg/l to g/ml
+  const nv = netQuantityDecl.normalizedValue;
+  const netMagnitude = parseFloat(nv.magnitude);
+  const netUnit = String(nv.unit || 'g').toLowerCase();
+
   let normalizedGrams = netMagnitude;
   if (netUnit === 'kg' || netUnit === 'l') normalizedGrams = netMagnitude * 1000;
 
-  const density = inferCommodityDensity(genericName, productName, netUnit);
-  const commodityVolumeCm3 = parseFloat((normalizedGrams / density).toFixed(2));
+  const densityInfo = inferCommodityDensityInfo(genericName, productName, netUnit);
+  const commodityVolumeCm3 = parseFloat((normalizedGrams / densityInfo.density).toFixed(2));
 
-  // Compute non-functional headspace / slack-fill
-  let rawSlackFill = ((packageVolumeCm3 - commodityVolumeCm3) / packageVolumeCm3) * 100;
-  if (rawSlackFill < 0) rawSlackFill = 5.0; // Dense pack with minimal headspace
-  const slackFillPercentage = parseFloat(Math.min(95, Math.max(0, rawSlackFill)).toFixed(1));
+  let rawHeadspace = ((packageVolumeCm3 - commodityVolumeCm3) / packageVolumeCm3) * 100;
+  if (rawHeadspace < 0) rawHeadspace = 5.0;
+  const slackFillPercentage = parseFloat(Math.min(95, Math.max(0, rawHeadspace)).toFixed(1));
 
-  let slackFillVerdict = 'OPTIMAL_PACKAGING';
+  // Heuristic screening reference band (not a statutory tolerance in LM(PC) Rules)
+  const screeningReferenceBand = genericName.toLowerCase().includes('chip')
+    ? 45.0
+    : (netUnit === 'ml' || netUnit === 'l' ? 15.0 : 35.0);
+
+  let screeningVerdict = 'WITHIN_SCREENING_ESTIMATE';
   let shrinkflationRisk = 'LOW';
-  let isDeceptive = false;
   let explanation = '';
 
-  // Standard legal headspace tolerance: 25% for solids, 10% for liquids, 40% for fragile puffed chips
-  const maxAllowableHeadspace = genericName.toLowerCase().includes('chip') ? 45.0 : (netUnit === 'ml' || netUnit === 'l' ? 15.0 : 35.0);
-
-  if (slackFillPercentage > maxAllowableHeadspace + 15) {
-    slackFillVerdict = 'EXCESSIVE_SLACK_FILL';
+  if (slackFillPercentage > screeningReferenceBand + 15) {
+    screeningVerdict = 'ELEVATED_SCREENING_RISK';
     shrinkflationRisk = 'HIGH';
-    isDeceptive = true;
     explanation =
-      `Non-functional slack-fill (${slackFillPercentage}%) exceeds the statutory tolerance threshold ` +
-      `(${maxAllowableHeadspace}%) for this commodity category. Package exhibits disproportionate headspace, ` +
-      `constituting potential deceptive packaging under Rule 5 of LM(PC) Rules, 2011 and Section 2(9) Consumer Protection Act, 2019.`;
-  } else if (slackFillPercentage > maxAllowableHeadspace) {
-    slackFillVerdict = 'MODERATE_SLACK_FILL';
+      `Advisory screening estimate indicates ~${slackFillPercentage}% outer-envelope headspace ` +
+      `against assumed density (${densityInfo.density} g/cm³). Because photos cannot confirm internal cavity ` +
+      `volume or functional necessity (cushioning, settling, machine clearance), physical inspection is recommended to assess potential Rule 23 deceptive-package risk.`;
+  } else if (slackFillPercentage > screeningReferenceBand) {
+    screeningVerdict = 'MODERATE_SCREENING_RISK';
     shrinkflationRisk = 'ELEVATED';
     explanation =
-      `Package headspace (${slackFillPercentage}%) is elevated relative to declared net quantity ` +
-      `(${netMagnitude} ${netUnit}). Inspector visual verification of functional headspace required.`;
+      `Estimated outer-envelope headspace (~${slackFillPercentage}%) is moderately above the heuristic reference ` +
+      `(~${screeningReferenceBand}%) for ${netMagnitude} ${netUnit}. Verify functionally necessary headspace physically before flagging Rule 23.`;
   } else {
-    slackFillVerdict = 'OPTIMAL_PACKAGING';
+    screeningVerdict = 'WITHIN_SCREENING_ESTIMATE';
     shrinkflationRisk = 'LOW';
     explanation =
-      `Volumetric package fill is within optimal parameters (${slackFillPercentage}% headspace). ` +
-      `No deceptive packaging or non-functional slack-fill detected under Rule 5.`;
+      `Estimated volumetric fill (~${slackFillPercentage}% headspace using heuristic density ${densityInfo.density} g/cm³) ` +
+      `falls within screening expectations. Note: actual internal cavity and net content require physical check.`;
   }
 
   return {
     packageVolumeCm3,
     commodityVolumeCm3,
     slackFillPercentage,
-    maxAllowableHeadspace,
-    slackFillVerdict,
+    maxAllowableHeadspace: screeningReferenceBand,
+    screeningVerdict,
+    slackFillVerdict: screeningVerdict,
     shrinkflationRisk,
-    isDeceptive,
-    statutoryCitation: 'Rule 5 of LM(PC) Rules 2011 · Section 2(9) Consumer Protection Act 2019',
+    isDeceptive: false, // Never auto-declare statutory deception from an image estimate
+    isScreeningEstimateOnly: true,
+    requiresPhysicalInspection: true,
+    geometrySource,
+    assumedDensityGPerCm3: densityInfo.density,
+    densityAssumptionNote: densityInfo.note,
+    possibleFunctionalReasons: densityInfo.reasons,
+    statutoryCitation,
     explanation,
   };
 }

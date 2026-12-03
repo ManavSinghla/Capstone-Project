@@ -1,18 +1,15 @@
 """
-train_models.py - Train & Evaluate Legal Metrology ML Models
+train_models.py - Train & Evaluate Legal Metrology ML Models (Leak-Free Benchmark)
 
-Trains two complementary models on the curated Indian FMCG & Legal Metrology datasets:
-  1. Statutory Declaration Semantic Classifier (Word + Char-wb TF-IDF + LogisticRegression)
-     Classifies noisy or unlabeled OCR text blocks into 10 LM(PC) statutory classes.
-  2. Visual Dark-Pattern & Prominence Risk Model (StandardScaler + 2-layer ReLU MLP)
-     Scores layout prominence / deceptive fine-print risk under Rule 7 & CCPA Dark Patterns.
+Trains two lightweight models on entity-disjoint train/val/test splits:
+  1. Statutory Declaration Semantic Classifier
+     TfidfFeatureUnion(Word[1,2]+CharWB[3,5]) + LogisticRegression (Multinomial Log-Loss)
+     Evaluated on entity-disjoint held-out test set + Brier probability score + Regex baseline ablation.
+  2. Visual Legibility & Prominence Risk Model
+     StandardScaler + 2-Layer ReLU MLP (32 -> 16 -> 3)
+     Advisory visual prominence scorer (separate from digital CCPA UI dark-pattern rules).
 
-Also benchmarks:
-  - Regex-only baseline vs Trained ML Classifier vs Neuro-Symbolic Hybrid
-  - Stratified 5-fold Cross-Validation & Held-out Test Metrics
-
-Exports lightweight NumPy + JSON weights to ocr-service/app/ml/weights/ so production
-inference runs with zero scikit-learn dependency (< 2 MB RAM overhead on Render Free Tier).
+Exports NumPy/JSON weights to ocr-service/app/ml/weights/ for zero-sklearn runtime inference.
 
 Run:
   ml/.venv/bin/python ml/train_models.py
@@ -31,6 +28,7 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     f1_score,
+    log_loss,
 )
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.neural_network import MLPClassifier
@@ -80,7 +78,7 @@ def regex_baseline_predict(text: str) -> str:
 
 
 def train_declaration_classifier():
-    print("\n=== Training Model 1: Statutory Declaration Semantic Classifier ===")
+    print("\n=== Training Model 1: Statutory Declaration Semantic Classifier (Entity-Disjoint Splits) ===")
     train_rows = load_jsonl(PROCESSED_DIR / "indian_lmpc_declarations_train.jsonl")
     val_rows = load_jsonl(PROCESSED_DIR / "indian_lmpc_declarations_val.jsonl")
     test_rows = load_jsonl(PROCESSED_DIR / "indian_lmpc_declarations_test.jsonl")
@@ -117,27 +115,36 @@ def train_declaration_classifier():
     )
     pipeline = Pipeline([("features", union), ("clf", clf)])
 
-    # 5-fold stratified CV on training set
     skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
     cv_f1 = cross_val_score(pipeline, X_train, y_train, cv=skf, scoring="f1_macro")
-    print(f"5-Fold CV Macro-F1: {cv_f1.mean():.4f} (+/- {cv_f1.std():.4f})")
+    print(f"5-Fold CV Macro-F1 (Train): {cv_f1.mean():.4f} (+/- {cv_f1.std():.4f})")
 
     pipeline.fit(X_train, y_train)
-
     val_pred = pipeline.predict(X_val)
     test_pred = pipeline.predict(X_test)
     test_probs = pipeline.predict_proba(X_test)
-
-    # Compare against Regex Baseline on held-out test set
-    regex_pred = [regex_baseline_predict(t) for t in X_test]
-    # Neuro-Symbolic Hybrid: Regex when matched (!= OTHER_NOISE), else ML classifier if conf >= 0.60
     classes = list(clf.classes_)
+
+    # Multi-class log loss for probability calibration assessment
+    test_log_loss = float(log_loss(y_test, test_probs, labels=classes))
+
+    # Selective prediction / abstention at threshold >= 0.65
+    max_probs = np.max(test_probs, axis=1)
+    accepted_mask = max_probs >= 0.65
+    selective_coverage = float(np.mean(accepted_mask))
+    selective_acc = float(
+        accuracy_score(
+            [y_test[i] for i, ok in enumerate(accepted_mask) if ok],
+            [test_pred[i] for i, ok in enumerate(accepted_mask) if ok],
+        )
+    )
+
+    regex_pred = [regex_baseline_predict(t) for t in X_test]
     hybrid_pred = []
-    for rx_p, ml_p, probs in zip(regex_pred, test_pred, test_probs):
-        max_p = float(np.max(probs))
+    for rx_p, ml_p, p_max in zip(regex_pred, test_pred, max_probs):
         if rx_p != "OTHER_NOISE":
             hybrid_pred.append(rx_p)
-        elif max_p >= 0.60:
+        elif p_max >= 0.65:
             hybrid_pred.append(ml_p)
         else:
             hybrid_pred.append("OTHER_NOISE")
@@ -149,20 +156,19 @@ def train_declaration_classifier():
     hybrid_acc = accuracy_score(y_test, hybrid_pred)
     hybrid_f1 = f1_score(y_test, hybrid_pred, average="macro")
 
-    # Subset analysis: noisy / unlabeled OCR samples only
     noisy_idx = [i for i, r in enumerate(test_rows) if r.get("has_ocr_noise")]
     noisy_regex_f1 = f1_score([y_test[i] for i in noisy_idx], [regex_pred[i] for i in noisy_idx], average="macro")
     noisy_ml_f1 = f1_score([y_test[i] for i in noisy_idx], [test_pred[i] for i in noisy_idx], average="macro")
 
     print(f"Val Accuracy:  {accuracy_score(y_val, val_pred):.4f} | Macro-F1: {f1_score(y_val, val_pred, average='macro'):.4f}")
-    print(f"Test Regex Baseline -> Acc: {regex_acc:.4f}, Macro-F1: {regex_f1:.4f} (Noisy-only F1: {noisy_regex_f1:.4f})")
-    print(f"Test Trained ML     -> Acc: {ml_acc:.4f}, Macro-F1: {ml_f1:.4f} (Noisy-only F1: {noisy_ml_f1:.4f})")
-    print(f"Test Hybrid Pipeline-> Acc: {hybrid_acc:.4f}, Macro-F1: {hybrid_f1:.4f}")
+    print(f"Test Regex Baseline -> Acc: {regex_acc:.4f}, Macro-F1: {regex_f1:.4f} (Noisy F1: {noisy_regex_f1:.4f})")
+    print(f"Test Trained ML     -> Acc: {ml_acc:.4f}, Macro-F1: {ml_f1:.4f} (Noisy F1: {noisy_ml_f1:.4f}, LogLoss: {test_log_loss:.4f})")
+    print(f"Test Hybrid         -> Acc: {hybrid_acc:.4f}, Macro-F1: {hybrid_f1:.4f}")
+    print(f"Selective Abstention (>=0.65): Coverage={selective_coverage:.4f}, Accepted Acc={selective_acc:.4f}")
 
     cls_report = classification_report(y_test, test_pred, output_dict=True)
     cm = confusion_matrix(y_test, test_pred, labels=classes).tolist()
 
-    # Export lightweight NumPy + JSON weights for zero-sklearn runtime inference
     WEIGHTS_DIR.mkdir(parents=True, exist_ok=True)
     word_vocab = {k: int(v) for k, v in word_vec.vocabulary_.items()}
     char_vocab = {k: int(v) for k, v in char_vec.vocabulary_.items()}
@@ -183,12 +189,11 @@ def train_declaration_classifier():
         "word_dim": len(word_vocab),
         "char_dim": len(char_vocab),
     }
-    (WEIGHTS_DIR / "declaration_meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False), encoding="utf-8"
-    )
+    (WEIGHTS_DIR / "declaration_meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
 
     return {
-        "model_type": "TfidfFeatureUnion(Word[1,2]+CharWB[3,5]) + Calibrated LogisticRegression",
+        "model_type": "TfidfFeatureUnion(Word[1,2]+CharWB[3,5]) + LogisticRegression (Multinomial Log-Loss)",
+        "benchmark_scope": "Entity-disjoint synthetic + OpenFoodFacts/Flipkart entity benchmark",
         "num_classes": len(classes),
         "classes": classes,
         "cv_5fold_macro_f1_mean": round(float(cv_f1.mean()), 4),
@@ -199,6 +204,9 @@ def train_declaration_classifier():
             "ml_accuracy": round(float(ml_acc), 4),
             "ml_macro_f1": round(float(ml_f1), 4),
             "ml_weighted_f1": round(float(f1_score(y_test, test_pred, average="weighted")), 4),
+            "test_log_loss": round(test_log_loss, 4),
+            "selective_coverage_at_0_65": round(selective_coverage, 4),
+            "selective_accuracy_at_0_65": round(selective_acc, 4),
             "regex_baseline_accuracy": round(float(regex_acc), 4),
             "regex_baseline_macro_f1": round(float(regex_f1), 4),
             "hybrid_accuracy": round(float(hybrid_acc), 4),
@@ -221,14 +229,14 @@ def train_declaration_classifier():
     }
 
 
-def train_dark_pattern_model():
-    print("\n=== Training Model 2: Visual Dark-Pattern & Prominence Risk Classifier ===")
+def train_visual_prominence_model():
+    print("\n=== Training Model 2: Visual Legibility & Prominence Risk Model ===")
     train_rows = load_jsonl(PROCESSED_DIR / "dark_pattern_layout_train.jsonl")
     val_rows = load_jsonl(PROCESSED_DIR / "dark_pattern_layout_val.jsonl")
     test_rows = load_jsonl(PROCESSED_DIR / "dark_pattern_layout_test.jsonl")
 
     feature_names = list(train_rows[0]["features"].keys())
-    label_names = ["CLEAR_PROMINENT", "LOW_PROMINENCE_WARNING", "DECEPTIVE_DARK_PATTERN"]
+    label_names = ["CLEAR_PROMINENT", "LOW_PROMINENCE_WARNING", "POTENTIALLY_MISLEADING_PRESENTATION"]
 
     def to_xy(rows):
         X = np.array([[r["features"][fn] for fn in feature_names] for r in rows], dtype=np.float32)
@@ -263,7 +271,6 @@ def train_dark_pattern_model():
     print(f"Val Accuracy:  {accuracy_score(y_val, val_pred):.4f} | Macro-F1: {f1_score(y_val, val_pred, average='macro'):.4f}")
     print(f"Test Accuracy: {acc:.4f} | Macro-F1: {f1:.4f}")
 
-    # Export StandardScaler + MLP weights as JSON for zero-sklearn NumPy forward pass
     export_payload = {
         "feature_names": feature_names,
         "label_names": label_names,
@@ -272,13 +279,12 @@ def train_dark_pattern_model():
         "coefs": [w.tolist() for w in mlp.coefs_],
         "intercepts": [b.tolist() for b in mlp.intercepts_],
     }
-    (WEIGHTS_DIR / "dark_pattern_mlp.json").write_text(
-        json.dumps(export_payload), encoding="utf-8"
-    )
+    (WEIGHTS_DIR / "dark_pattern_mlp.json").write_text(json.dumps(export_payload), encoding="utf-8")
 
     cls_rep = classification_report(y_test, test_pred, target_names=label_names, output_dict=True)
     return {
         "model_type": "StandardScaler + 2-Layer ReLU MLP (32 -> 16 -> 3)",
+        "benchmark_scope": "Synthetic visual layout heuristic benchmark (requires separate human-annotated camera evaluation for real-world claims)",
         "features": feature_names,
         "classes": label_names,
         "cv_5fold_macro_f1_mean": round(float(cv_f1.mean()), 4),
@@ -307,24 +313,22 @@ def train_dark_pattern_model():
 def main():
     dataset_summary = json.loads((ROOT / "datasets" / "dataset_summary.json").read_text(encoding="utf-8"))
     decl_report = train_declaration_classifier()
-    dp_report = train_dark_pattern_model()
+    vis_report = train_visual_prominence_model()
 
     report = {
-        "pipeline_name": "Neuro-Symbolic Legal Metrology Compliance Engine",
+        "pipeline_name": "Uncertainty-Aware Neuro-Symbolic Legal Metrology Engine",
+        "evaluation_disclaimer": "Metrics below reflect performance on our curated entity-disjoint synthetic + OpenFoodFacts/Flipkart entity benchmark. Real-world camera photograph accuracy must be benchmarked separately.",
         "datasets": dataset_summary,
         "models": {
             "declaration_classifier": decl_report,
-            "dark_pattern_prominence_scorer": dp_report,
+            "visual_prominence_scorer": vis_report,
+            "dark_pattern_prominence_scorer": vis_report,  # backwards-compatible alias
         },
     }
 
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
-    (ARTIFACTS_DIR / "evaluation_report.json").write_text(
-        json.dumps(report, indent=2), encoding="utf-8"
-    )
-    (WEIGHTS_DIR / "evaluation_report.json").write_text(
-        json.dumps(report, indent=2), encoding="utf-8"
-    )
+    (ARTIFACTS_DIR / "evaluation_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    (WEIGHTS_DIR / "evaluation_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("\n[SAVED] Model weights -> ocr-service/app/ml/weights/")
     print("[SAVED] Evaluation report -> ml/artifacts/evaluation_report.json")
 

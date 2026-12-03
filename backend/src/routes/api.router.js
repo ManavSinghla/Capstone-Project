@@ -651,6 +651,9 @@ const reEvaluateSchema = z.object({
   context: z.object({
     minObservedFontHeightMm: z.number().finite().positive().nullable().optional(),
     fontCalibration: z.any().nullable().optional(),
+    allPanelsCovered: z.boolean().optional(),
+    panelType: z.string().trim().max(30).optional(),
+    productCategory: z.string().trim().max(40).optional(),
   }).optional(),
 });
 
@@ -905,6 +908,13 @@ router.post(
   }
 );
 
+router.get('/inspections/:id/process', (req, res) => {
+  res.status(405).json({
+    success: false,
+    error: `Method Not Allowed. Use POST /api/v1/inspections/${req.params.id}/process to trigger OCR processing, or GET /api/v1/inspections/${req.params.id} to fetch results.`,
+  });
+});
+
 /**
  * POST /api/v1/inspections/:id/process
  * Trigger (or retry) OCR & compliance evaluation for an existing inspection session.
@@ -960,7 +970,13 @@ router.post('/inspections/:id/process', async (req, res, next) => {
       textBlocks: parsedOcr.textBlocks,
       pdpAreaSqCm: inspection.pdpAreaSqCm,
       ruleVersions: DEFAULT_RULES,
-      context: { minObservedFontHeightMm, fontCalibration },
+      context: {
+        minObservedFontHeightMm,
+        fontCalibration,
+        panelType: primaryImage.panelType || 'PDP',
+        allPanelsCovered: Boolean(inspection.allPanelsCovered),
+        productCategory: inspection.productCategory,
+      },
     });
 
     inspection.textBlocks = parsedOcr.textBlocks;
@@ -1110,11 +1126,21 @@ router.post(
           ? fontCalibration.min_statutory_font_mm
           : null;
 
+        const panelType = req.body.panelType || 'PDP';
+        const allPanelsCovered = req.body.allPanelsCovered === true || req.body.allPanelsCovered === 'true';
+        const productCategory = req.body.productCategory ? String(req.body.productCategory).trim().slice(0, 40) : undefined;
+
         const { declarations, evaluations, overallStatus } = runComplianceCheck({
           textBlocks: parsedOcr.textBlocks,
           pdpAreaSqCm,
           ruleVersions: DEFAULT_RULES,
-          context: { minObservedFontHeightMm, fontCalibration },
+          context: {
+            minObservedFontHeightMm,
+            fontCalibration,
+            panelType,
+            allPanelsCovered,
+            productCategory,
+          },
         });
 
         const inspectionRecord = {
@@ -1476,6 +1502,16 @@ router.get('/ml/metrics', (req, res) => {
     return res.status(404).json({ success: false, error: 'ML evaluation report not available.' });
   }
   res.json({ success: true, ...metrics });
+});
+
+/**
+ * GET /api/v1/ocr/warmup
+ * Non-blocking ping to wake up the OCR microservice container on Render free tier.
+ */
+router.get('/ocr/warmup', (req, res) => {
+  const healthUrl = env.OCR_SERVICE_URL.replace(/\/api\/v1\/ocr\/process-image\/?$/, '/health');
+  fetch(healthUrl, { signal: AbortSignal.timeout(5000) }).catch(() => {});
+  res.json({ success: true, warming: true });
 });
 
 export default router;

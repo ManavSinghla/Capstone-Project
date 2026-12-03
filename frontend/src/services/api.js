@@ -175,15 +175,19 @@ export function processInspection(formData) {
   return apiRequest('/inspections/process', {
     method: 'POST',
     body: formData,
-    timeoutMs: 45000,
+    timeoutMs: 120000,
   });
 }
 
 export function retryInspectionOcr(inspectionId) {
   return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}/process`, {
     method: 'POST',
-    timeoutMs: 45000,
+    timeoutMs: 120000,
   });
+}
+
+export function warmupOcrService() {
+  return apiRequest('/ocr/warmup', { timeoutMs: 8000 }).catch(() => null);
 }
 
 export function liveReEvaluate(payload) {

@@ -359,34 +359,35 @@ export function buildCompliancePdfDocument(options = {}) {
   const merkleHash = crypto.createHash('sha256').update(merklePayload).digest('hex');
 
   ensureSpace(doc, 140);
-  drawSectionHeader(doc, L, W, '6A. DECEPTIVE PACKAGING & SLACK-FILL AUDIT (Rule 5 & Consumer Protection Act 2019)');
+  drawSectionHeader(doc, L, W, '6A. ADVISORY VOLUMETRIC HEADSPACE SCREENING (Rule 23 & CPA 2019)');
 
   const slackRows = [
-    ['Physical Package Volume', `${slackFill.packageVolumeCm3.toFixed(1)} cm³`],
-    ['Effective Commodity Volume', `${slackFill.commodityVolumeCm3.toFixed(1)} cm³`],
-    ['Calculated Slack-Fill / Headspace', `${slackFill.slackFillPercentage}%`],
-    ['Statutory Max Headspace Allowance', `${slackFill.maxAllowableHeadspace}%`],
-    ['Deceptive Packaging Verdict', slackFill.slackFillVerdict.replace(/_/g, ' ')],
-    ['Shrinkflation / Deception Risk', slackFill.shrinkflationRisk],
-    ['Statutory Finding', slackFill.explanation],
+    ['Envelope Volume Estimate', slackFill.packageVolumeCm3 ? `${slackFill.packageVolumeCm3.toFixed(1)} cm³ (${(slackFill.geometrySource || '').replace(/_/g, ' ')})` : 'Unavailable'],
+    ['Est. Commodity Volume', slackFill.commodityVolumeCm3 ? `${slackFill.commodityVolumeCm3.toFixed(1)} cm³` : 'Unavailable'],
+    ['Estimated Headspace', slackFill.maxAllowableHeadspace !== null ? `${slackFill.slackFillPercentage}%` : 'Unavailable'],
+    ['Screening Reference Band', slackFill.maxAllowableHeadspace !== null ? `~${slackFill.maxAllowableHeadspace}% (Heuristic — not a statutory limit)` : 'N/A'],
+    ['Screening Classification', (slackFill.screeningVerdict || slackFill.slackFillVerdict || 'SCREENING_UNAVAILABLE').replace(/_/g, ' ')],
+    ['Physical Inspection Status', 'REQUIRED — Photo cannot confirm internal cavity or functional necessity'],
+    ['Advisory Assessment', slackFill.explanation],
   ];
-  drawKeyValueTable(doc, L, W, slackRows, slackFill.isDeceptive ? 'NON_COMPLIANT' : 'COMPLIANT');
+  drawKeyValueTable(doc, L, W, slackRows, slackFill.shrinkflationRisk === 'HIGH' ? 'NEEDS_REVIEW' : 'COMPLIANT');
 
-  // --- SECTION 6B: Statutory Penal Liability Assessment (Section 36 & 48 LM Act, 2009) ---
+  // --- SECTION 6B: Statutory Penal Liability Assessment (Section 36 & 48 LM Act, 2009 — 2026 Amended) ---
   if (penaltyInfo.isViolating) {
     ensureSpace(doc, 130);
-    drawSectionHeader(doc, L, W, '6B. STATUTORY PENAL LIABILITY ASSESSMENT (Section 36 & 48 LM Act, 2009)');
+    drawSectionHeader(doc, L, W, '6B. DRAFT PENALTY & IMPROVEMENT NOTICE ASSESSMENT (2026 Amended Act)');
 
     const penaltyRows = [
       ['Applicable Penal Provision', penaltyInfo.statutorySection],
-      ['Total Violations Detected', `${penaltyInfo.violationsCount} Statutory Clauses Breached`],
-      ['First Offence Maximum Fine', `₹${penaltyInfo.penaltyLiability.firstOffenseMax.toLocaleString('en-IN')}`],
-      ['Second Offence Maximum Fine', `₹${penaltyInfo.penaltyLiability.secondOffenseMax.toLocaleString('en-IN')}`],
-      ['Subsequent Offences Liability', `Up to ₹${penaltyInfo.penaltyLiability.subsequentOffenseMax.toLocaleString('en-IN')} or 1 Year Imprisonment`],
-      ['Recommended Compounding Fee (Sec. 48)', `₹${penaltyInfo.penaltyLiability.recommendedCompoundingFee.toLocaleString('en-IN')}`],
-      ['Show-Cause Notice Status', `ELIGIBLE — Form LM-SC-01 Generated (Reply Due: ${penaltyInfo.replyDueDate})`],
+      ['Law Version / Offence Tier', `${penaltyInfo.lawVersion || 'JAN_VISHWAS_2026'} · Declared Tier: ${penaltyInfo.offenceHistory || 'FIRST'}`],
+      ['Total Clauses Flagged', `${penaltyInfo.violationsCount} Statutory Clauses Flagged`],
+      ['First Offence Position', penaltyInfo.penaltyLiability.firstOffenseAction || 'Improvement Notice / Warning (Sec. 36(1))'],
+      ['Second Offence Ceiling (36(1))', `Up to ₹${(penaltyInfo.penaltyLiability.secondOffenseMax || 500000).toLocaleString('en-IN')}`],
+      ['Subsequent Offences (36(1))', `${penaltyInfo.penaltyLiability.subsequentOffenseRange || '₹25,00,000 – ₹50,00,000'} (Adjudication)`],
+      ['Compounding (Sec. 48 Amended)', 'Requires Authorized Officer verification (no automated fixed fee)'],
+      ['Draft Notice Status', `DRAFT ONLY — Requires Authorized Officer approval (Reply Window: ${penaltyInfo.replyDueDate})`],
     ];
-    drawKeyValueTable(doc, L, W, penaltyRows, 'NON_COMPLIANT');
+    drawKeyValueTable(doc, L, W, penaltyRows, 'NEEDS_REVIEW');
   }
 
   // --- SECTION 7: Overall Verdict Banner ---
@@ -416,17 +417,17 @@ export function buildCompliancePdfDocument(options = {}) {
     .text(summaryParts.join('  |  '), L, bannerY + 28, { align: 'center', width: W });
   doc.y = bannerY + 54;
 
-  // --- SECTION 7A: Certificate of Electronic Evidence (Sec. 63 BSA 2023) ---
+  // --- SECTION 7A: Electronic Integrity Record (Supporting Sec. 63 BSA 2023) ---
   ensureSpace(doc, 75);
-  drawSectionHeader(doc, L, W, '7A. CERTIFICATE OF ELECTRONIC EVIDENCE (Sec. 63 Bharatiya Sakshya Adhiniyam, 2023)');
+  drawSectionHeader(doc, L, W, '7A. DIGITAL INTEGRITY RECORD (Supporting Sec. 63 Bharatiya Sakshya Adhiniyam, 2023)');
 
   const bsaBoxY = doc.y;
   doc.rect(L, bsaBoxY, W, 58).strokeColor('#CCD0D5').lineWidth(0.5).stroke();
   doc.fillColor(COLOR_NAVY).fontSize(7.5).font('Helvetica-Bold')
-    .text('EVIDENTIARY CERTIFICATION UNDER SECTION 63(4) BSA, 2023 (FORMERLY SEC. 65B INDIAN EVIDENCE ACT):', L + 6, bsaBoxY + 5);
+    .text('EVIDENTIARY INTEGRITY DIGEST (SUPPORTING SECTION 63(4) BSA, 2023):', L + 6, bsaBoxY + 5);
   doc.fillColor('#333333').fontSize(6.5).font('Helvetica')
     .text(
-      `I, ${safeStr(inspectorName)}, ${safeStr(officerDesignation)}, hereby certify that this electronic inspection report is produced by an automated digital inspection system in lawful command, operating without unauthorized alteration. The cryptographic digest recorded below proves the chain-of-custody and tamper-evident integrity of the source image and evaluated declarations.`,
+      `This SHA-256 digest binds the inspection declarations and rule evaluation output for tamper-evident auditability under officer review (${safeStr(inspectorName)}). Full statutory admissibility under Section 63(4) BSA, 2023 requires device/system verification and formal officer certification.`,
       L + 6, bsaBoxY + 16, { width: W - 12 }
     );
   doc.fillColor(COLOR_NAVY).fontSize(7).font('Helvetica-Bold').text('CRYPTOGRAPHIC MERKLE AUDIT HASH (SHA-256):', L + 6, bsaBoxY + 38);
