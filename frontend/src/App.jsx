@@ -10,6 +10,7 @@ import PenaltyNoticeModal from './components/PenaltyNoticeModal';
 import MLInsightsCard from './components/MLInsightsCard';
 import MLBenchmarkModal from './components/MLBenchmarkModal';
 import FontCalibrationCard from './components/FontCalibrationCard';
+import MultiPanelCoverageCard from './components/MultiPanelCoverageCard';
 import { PRESETS, calculateClientPdpArea } from './services/clientComplianceEngine';
 import {
   evaluatePreset,
@@ -57,6 +58,11 @@ export default function App() {
   const [penaltyInfo, setPenaltyInfo] = useState(null);
   const [mlAnalysis, setMlAnalysis] = useState(null);
   const [fontCalibration, setFontCalibration] = useState(null);
+  const [multiPanelSummary, setMultiPanelSummary] = useState(null);
+  const [uploadedImages, setUploadedImages] = useState([]);
+  const [panelPreviewUrls, setPanelPreviewUrls] = useState([]);
+  const [activePanelIndex, setActivePanelIndex] = useState(0);
+  const [selectedPanelType, setSelectedPanelType] = useState('PDP');
   const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
   const [isMlModalOpen, setIsMlModalOpen] = useState(false);
 
@@ -72,16 +78,29 @@ export default function App() {
   const [dimensionError, setDimensionError] = useState(null);
 
   const objectUrlRef = useRef(null);
+  const previewUrlsRef = useRef([]);
+  const uploaderInputRef = useRef(null);
   const evalSeqRef = useRef(0);
   const debounceTimerRef = useRef(null);
+
+  const revokeAllPreviewUrls = useCallback(() => {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    for (const u of previewUrlsRef.current) {
+      try { URL.revokeObjectURL(u); } catch { /* ignore */ }
+    }
+    previewUrlsRef.current = [];
+  }, []);
 
   // Cleanup any created object URLs on unmount
   useEffect(() => {
     return () => {
-      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      revokeAllPreviewUrls();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     };
-  }, []);
+  }, [revokeAllPreviewUrls]);
 
   const setPreviewObjectUrl = (file) => {
     if (objectUrlRef.current) {
@@ -118,6 +137,8 @@ export default function App() {
           context: {
             minObservedFontHeightMm,
             fontCalibration: activeCalibration || null,
+            allPanelsCovered: Boolean(multiPanelSummary?.allPanelsCovered),
+            conflictRuleCodes: multiPanelSummary?.conflictRuleCodes || {},
           },
         });
         if (seq !== evalSeqRef.current) return; // Ignore stale response
@@ -139,7 +160,7 @@ export default function App() {
         }
       }
     },
-    [fontCalibration]
+    [fontCalibration, multiPanelSummary]
   );
 
   const scheduleEvaluation = useCallback(
@@ -162,10 +183,12 @@ export default function App() {
     setActivePresetId(preset.id);
     setActiveInspectionId(null);
     setDataSource('DEMO_PRESET');
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
+    revokeAllPreviewUrls();
+    setUploadedImages([]);
+    setPanelPreviewUrls([]);
+    setActivePanelIndex(0);
+    setMultiPanelSummary(null);
+    setSelectedPanelType('PDP');
     setImageUrl(preset.imageUrl);
     setImageDimensions({ width: 600, height: 600 });
     setProductName(preset.productName);
@@ -207,7 +230,7 @@ export default function App() {
         setIsEvaluating(false);
       }
     }
-  }, []);
+  }, [revokeAllPreviewUrls]);
 
   // Load initial demo preset on mount and pre-warm OCR container
   useEffect(() => {
@@ -219,13 +242,15 @@ export default function App() {
   const resetToCustomInspection = () => {
     evalSeqRef.current += 1;
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
+    revokeAllPreviewUrls();
     setActivePresetId('');
     setActiveInspectionId(null);
     setDataSource('IDLE');
+    setUploadedImages([]);
+    setPanelPreviewUrls([]);
+    setActivePanelIndex(0);
+    setMultiPanelSummary(null);
+    setSelectedPanelType('PDP');
     setImageUrl(null);
     setImageDimensions(null);
     setProductName('Custom Product Inspection');
@@ -322,7 +347,7 @@ export default function App() {
   };
 
   // Apply OCR Inspection Result safely
-  const applyOcrSuccessResult = (result) => {
+  const applyOcrSuccessResult = (result, nextPreviewUrls = null) => {
     setActiveInspectionId(result.inspectionId || null);
     setDataSource(result.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR');
     setTextBlocks(result.textBlocks || []);
@@ -334,52 +359,101 @@ export default function App() {
     setPenaltyInfo(result.penaltyInfo || null);
     setMlAnalysis(result.mlAnalysis || null);
     setFontCalibration(result.fontCalibration || null);
+    setMultiPanelSummary(result.multiPanelSummary || null);
+    setUploadedImages(result.images || []);
+    if (Array.isArray(nextPreviewUrls) && nextPreviewUrls.length > 0) {
+      setActivePanelIndex(nextPreviewUrls.length - 1);
+    }
+    const nextSuggested = result.multiPanelSummary?.captureGuidance?.recommended_next_panel;
+    if (nextSuggested) {
+      setSelectedPanelType(nextSuggested);
+    }
     setQuality(result.quality || null);
     setImageDimensions(result.imageDimensions || null);
     setOcrError(null);
     setBackendError(null);
   };
 
-  // Custom User Image Upload Handler (NEVER falls back to fake sample data!)
-  const handleImageSelected = async (file) => {
+  // Custom User Image Upload Handler (supports single panel, multi-panel batch, & sequential session append)
+  const handleImageSelected = async (filesOrFile, panelTypeOverride) => {
     if (isProcessing) return;
+    const files = (Array.isArray(filesOrFile) ? filesOrFile : [filesOrFile]).filter(Boolean);
+    if (files.length === 0) return;
+
     const dimErr = validateDimensionsClient(packageShape, dimensions);
     setDimensionError(dimErr);
     if (dimErr) return;
 
+    const isAppendingLive = Boolean(activeInspectionId && dataSource !== 'DEMO_PRESET');
+    const chosenPanel = panelTypeOverride || selectedPanelType || 'PDP';
+    const newUrls = files.map((f) => URL.createObjectURL(f));
+
+    let nextPreviewUrls;
+    if (isAppendingLive) {
+      previewUrlsRef.current = [...previewUrlsRef.current, ...newUrls];
+      nextPreviewUrls = [...panelPreviewUrls, ...newUrls];
+      setPanelPreviewUrls(nextPreviewUrls);
+      setImageUrl(newUrls[newUrls.length - 1]);
+      setActivePanelIndex(nextPreviewUrls.length - 1);
+    } else {
+      revokeAllPreviewUrls();
+      previewUrlsRef.current = [...newUrls];
+      nextPreviewUrls = [...newUrls];
+      setPanelPreviewUrls(nextPreviewUrls);
+      setUploadedImages([]);
+      setMultiPanelSummary(null);
+      setActivePanelIndex(0);
+      setActiveInspectionId(null);
+      setImageUrl(newUrls[0]);
+      setImageDimensions(null);
+      const derivedName = files[0].name.replace(/\.[^/.]+$/, '') || 'Uploaded Product Label';
+      setProductName(derivedName);
+      setBrandName('');
+      setQuality(null);
+      setTextBlocks([]);
+      setDeclarations({});
+      setOriginalAiDeclarations({});
+      setEvaluations([]);
+      setOverallStatus('IDLE');
+      setSlackFill(null);
+      setPenaltyInfo(null);
+      setMlAnalysis(null);
+      setFontCalibration(null);
+      setIsPenaltyModalOpen(false);
+    }
+
     evalSeqRef.current += 1;
     setIsProcessing(true);
     setActivePresetId('');
-    setActiveInspectionId(null);
     setDataSource('REAL_OCR');
-    setPreviewObjectUrl(file);
-    setImageDimensions(null);
-    const derivedName = file.name.replace(/\.[^/.]+$/, '') || 'Uploaded Product Label';
-    setProductName(derivedName);
-    setBrandName('');
-    setQuality(null);
-    setTextBlocks([]);
-    setDeclarations({});
-    setOriginalAiDeclarations({});
-    setEvaluations([]);
-    setOverallStatus('IDLE');
-    setSlackFill(null);
-    setPenaltyInfo(null);
-    setMlAnalysis(null);
-    setFontCalibration(null);
-    setIsPenaltyModalOpen(false);
     setOcrError(null);
     setBackendError(null);
 
     const formData = new FormData();
-    formData.append('image', file);
+    if (files.length === 1) {
+      formData.append('image', files[0]);
+      formData.append('panelType', chosenPanel);
+    } else {
+      const multiPanels = ['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM'];
+      const remainingPanels = multiPanels.filter((p) => p !== chosenPanel);
+      const assignedPanels = files.map((_, idx) =>
+        idx === 0 ? chosenPanel : remainingPanels[idx - 1] || 'BACK'
+      );
+      files.forEach((file) => formData.append('images', file));
+      formData.append('panelTypes', JSON.stringify(assignedPanels));
+    }
+    if (isAppendingLive) {
+      formData.append('existingInspectionId', activeInspectionId);
+    }
     formData.append('packageShape', packageShape);
     formData.append('dimensions', JSON.stringify(dimensions));
-    formData.append('productName', derivedName);
+    if (!isAppendingLive) {
+      formData.append('productName', files[0].name.replace(/\.[^/.]+$/, '') || 'Uploaded Product Label');
+    }
 
     try {
       const result = await processInspection(formData);
-      applyOcrSuccessResult(result);
+      applyOcrSuccessResult(result, nextPreviewUrls);
     } catch (err) {
       if (err.code === 'OCR_FAILED' && err.data?.inspectionId) {
         setActiveInspectionId(err.data.inspectionId);
@@ -478,6 +552,23 @@ export default function App() {
     }
   };
 
+  const activePreviewUrl = panelPreviewUrls[activePanelIndex] || imageUrl;
+  const activeUploadedImage = uploadedImages[activePanelIndex] || null;
+  const activeImageDimensions = activeUploadedImage?.imageDimensions || imageDimensions;
+  const visibleTextBlocks =
+    uploadedImages.length > 1 && activeUploadedImage
+      ? textBlocks.filter(
+          (b) => b.image_id === activeUploadedImage.id || b.panel_type === activeUploadedImage.panelType
+        )
+      : textBlocks;
+
+  const handleRequestCapturePanel = (panelType, triggerBrowse = true) => {
+    setSelectedPanelType(panelType);
+    if (triggerBrowse && !isProcessing) {
+      uploaderInputRef.current?.click();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans antialiased text-slate-900">
       <Navbar
@@ -508,12 +599,30 @@ export default function App() {
               onPackageShapeChange={handlePackageShapeChange}
               isProcessing={isProcessing}
               dimensionError={dimensionError}
+              selectedPanelType={selectedPanelType}
+              onPanelTypeChange={setSelectedPanelType}
+              capturedPanels={multiPanelSummary?.coveredPanels || []}
+              recommendedPanel={multiPanelSummary?.captureGuidance?.recommended_next_panel || null}
+              hasActiveSession={Boolean(activeInspectionId && dataSource !== 'DEMO_PRESET')}
+              onResetSession={resetToCustomInspection}
+              fileInputRef={uploaderInputRef}
             />
 
+            {multiPanelSummary && (
+              <MultiPanelCoverageCard
+                multiPanelSummary={multiPanelSummary}
+                uploadedImages={uploadedImages}
+                activePanelIndex={activePanelIndex}
+                onSelectPanelIndex={setActivePanelIndex}
+                onRequestCapturePanel={handleRequestCapturePanel}
+                isProcessing={isProcessing}
+              />
+            )}
+
             <BoundingBoxCanvas
-              imageUrl={imageUrl}
-              imageDimensions={imageDimensions}
-              textBlocks={textBlocks}
+              imageUrl={activePreviewUrl}
+              imageDimensions={activeImageDimensions}
+              textBlocks={visibleTextBlocks}
               selectedBlockId={selectedBlockId}
               onSelectBlock={handleSelectBlock}
               hoveredFieldKey={hoveredFieldKey}

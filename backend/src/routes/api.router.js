@@ -11,8 +11,10 @@ import fs from 'fs';
 import { z } from 'zod';
 import { runComplianceCheck } from '../compliance-engine/index.js';
 import { normalizeDeclarations } from '../compliance-engine/normalizer.js';
+import { reconcileMultiPanelObservations } from '../compliance-engine/cross-panel-reconciler.js';
+import { assessEvidenceCompleteness, FIELD_TO_RULE_MAP } from '../compliance-engine/evidence-completeness.js';
 import { uploadMiddleware, magicNumberValidationMiddleware } from '../middlewares/upload.middleware.js';
-import { sendImageToOcrService } from '../services/ocr-client.service.js';
+import { sendImageToOcrService, reconcileViewsWithOcrService } from '../services/ocr-client.service.js';
 import { sha256File, moveToInspectionDir } from '../services/file-storage.service.js';
 import { generateCompliancePdfStream } from '../services/pdf-report.service.js';
 import { analyzeSlackFill } from '../compliance-engine/slack-fill.js';
@@ -130,7 +132,7 @@ function sanitizeInspection(record) {
   const enriched = enrichInspectionRecord(record);
   const { internalImagePath, ...safeRecord } = enriched; // eslint-disable-line no-unused-vars
   if (Array.isArray(safeRecord.images)) {
-    safeRecord.images = safeRecord.images.map(({ filePath, ...rest }) => rest); // eslint-disable-line no-unused-vars
+    safeRecord.images = safeRecord.images.map(({ filePath, rawOcrParsed, ...rest }) => rest); // eslint-disable-line no-unused-vars
   }
   return safeRecord;
 }
@@ -652,6 +654,7 @@ const reEvaluateSchema = z.object({
     minObservedFontHeightMm: z.number().finite().positive().nullable().optional(),
     fontCalibration: z.any().nullable().optional(),
     allPanelsCovered: z.boolean().optional(),
+    conflictRuleCodes: z.record(z.any()).optional(),
     panelType: z.string().trim().max(30).optional(),
     productCategory: z.string().trim().max(40).optional(),
   }).optional(),
@@ -712,12 +715,194 @@ function parseOcrPayload(ocrResult) {
     ocrEngine: ocrResult.engine || (ocrResult.is_mock ? 'mock' : 'paddleocr'),
     mlAnalysis: ocrResult.ml_analysis || null,
     fontCalibration: ocrResult.font_calibration || null,
+    surfaceMap: ocrResult.surface_map || null,
     imageDimensions: (meta.width && meta.height) ? { width: meta.width, height: meta.height } : null,
     quality: {
       blurScore: meta.blur_score ?? 0,
       isBlurry: Boolean(meta.is_blurry),
       glarePercentage: meta.glare_percentage ?? 0,
       isOverexposed: Boolean(meta.glare_percentage > 15 || meta.is_overexposed),
+    },
+  };
+}
+
+const VALID_PANEL_TYPES = new Set(['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM']);
+
+function normalizePanelType(val) {
+  const upper = String(val || 'PDP').trim().toUpperCase();
+  return VALID_PANEL_TYPES.has(upper) ? upper : 'PDP';
+}
+
+function extractUploadedFiles(req) {
+  if (req.file) return [req.file];
+  if (Array.isArray(req.files)) return req.files;
+  if (req.files && typeof req.files === 'object') {
+    return [...(req.files.image || []), ...(req.files.images || [])];
+  }
+  return [];
+}
+
+function cleanupUploadedFiles(files = []) {
+  for (const f of files) {
+    safeUnlink(f?.path);
+  }
+}
+
+function parsePanelTypesInput(body = {}, count = 1) {
+  let list = [];
+  if (body.panelTypes) {
+    if (Array.isArray(body.panelTypes)) {
+      list = body.panelTypes;
+    } else if (typeof body.panelTypes === 'string') {
+      try {
+        const parsed = JSON.parse(body.panelTypes);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        list = body.panelTypes.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+    }
+  } else if (Array.isArray(body.panelType)) {
+    list = body.panelType;
+  } else if (body.panelType) {
+    list = [body.panelType];
+  }
+  return Array.from({ length: count }, (_, idx) => normalizePanelType(list[idx] || list[0] || 'PDP'));
+}
+
+/**
+ * Sequential multi-panel OCR + cross-panel view registration + evidence reconciliation pipeline.
+ * Runs OCR sequentially per uploaded image to stay well within Render Free Tier 512MB RAM.
+ */
+export async function processInspectionImagesPipeline({
+  images = [],
+  dimensions = {},
+  packageShape = 'RECTANGULAR',
+  pdpAreaSqCm = null,
+  referenceMarkerMm = undefined,
+  productCategory = undefined,
+  explicitAllPanelsCovered = false,
+  forceReocr = false,
+  ocrExecutor = sendImageToOcrService,
+  reconcileExecutor = reconcileViewsWithOcrService,
+}) {
+  const panelPayloads = [];
+  for (const img of images) {
+    let parsed = (!forceReocr && img.rawOcrParsed) ? img.rawOcrParsed : null;
+    if (!parsed) {
+      const ocrResult = await ocrExecutor(img.filePath, img.panelType || 'PDP', {
+        height_cm: dimensions?.height_cm,
+        width_cm: dimensions?.width_cm,
+        packageShape,
+        referenceMarkerMm,
+      });
+      parsed = parseOcrPayload(ocrResult);
+      img.rawOcrParsed = parsed;
+    }
+
+    img.quality = parsed.quality;
+    img.surfaceMap = parsed.surfaceMap;
+    img.imageDimensions = parsed.imageDimensions;
+    img.mlAnalysis = parsed.mlAnalysis;
+    img.fontCalibration = parsed.fontCalibration;
+
+    panelPayloads.push({
+      imageId: img.id,
+      panelType: normalizePanelType(img.panelType),
+      quality: parsed.quality,
+      surfaceMap: parsed.surfaceMap,
+      textBlocks: parsed.textBlocks,
+      parsed,
+    });
+  }
+
+  let reconciled = reconcileMultiPanelObservations(panelPayloads, null);
+
+  let reconcileRemote = null;
+  if (panelPayloads.length > 0 && typeof reconcileExecutor === 'function') {
+    reconcileRemote = await reconcileExecutor({
+      package_shape: packageShape,
+      detected_fields: Object.keys(reconciled.reconciledDeclarations),
+      conflict_fields: reconciled.conflicts.map((c) => c.field),
+      views: panelPayloads.map((p) => ({
+        image_id: p.imageId,
+        panel_type: p.panelType,
+        surface_map: p.surfaceMap || { panel_type: p.panelType, boundary_detected: false },
+        text_blocks: p.textBlocks,
+        blur_score: p.quality?.blurScore ?? 120,
+        glare_percentage: p.quality?.glarePercentage ?? 0,
+      })),
+    });
+
+    if (reconcileRemote?.registration) {
+      reconciled = reconcileMultiPanelObservations(panelPayloads, reconcileRemote.registration);
+    }
+  }
+
+  const completeness = assessEvidenceCompleteness({
+    views: panelPayloads,
+    packageShape,
+    registrationSummary: reconcileRemote?.registration || null,
+    coverageSummary: reconcileRemote?.coverage || null,
+    captureGuidance: reconcileRemote?.capture_guidance || null,
+    reconciledDeclarations: reconciled.reconciledDeclarations,
+    conflicts: reconciled.conflicts,
+  });
+
+  const allPanelsCovered = Boolean(explicitAllPanelsCovered) || completeness.allPanelsCovered;
+
+  const primaryPayload =
+    panelPayloads.find((p) => p.panelType === 'PDP') || panelPayloads[0];
+
+  const calibratedPanel =
+    panelPayloads.find((p) => p.panelType === 'PDP' && p.parsed?.fontCalibration?.is_calibrated)
+    || panelPayloads.find((p) => p.parsed?.fontCalibration?.is_calibrated)
+    || primaryPayload;
+
+  const fontCalibration = calibratedPanel?.parsed?.fontCalibration || null;
+  const minObservedFontHeightMm = fontCalibration?.is_calibrated
+    ? fontCalibration.min_statutory_font_mm
+    : null;
+
+  const { declarations, evaluations, overallStatus } = runComplianceCheck({
+    declarations: reconciled.reconciledDeclarations,
+    textBlocks: reconciled.mergedTextBlocks,
+    pdpAreaSqCm,
+    ruleVersions: DEFAULT_RULES,
+    context: {
+      minObservedFontHeightMm,
+      fontCalibration,
+      panelType: primaryPayload?.panelType || 'PDP',
+      allPanelsCovered,
+      conflictRuleCodes: completeness.conflictRuleCodes,
+      productCategory,
+    },
+  });
+
+  const anyMock = panelPayloads.some((p) => p.parsed?.isMockOcr);
+
+  return {
+    declarations,
+    evaluations,
+    overallStatus,
+    textBlocks: reconciled.mergedTextBlocks,
+    quality: primaryPayload?.quality || null,
+    imageDimensions: primaryPayload?.parsed?.imageDimensions || null,
+    mlAnalysis: primaryPayload?.parsed?.mlAnalysis || null,
+    fontCalibration,
+    isMockOcr: anyMock,
+    ocrEngine: primaryPayload?.parsed?.ocrEngine || (anyMock ? 'mock' : 'paddleocr'),
+    multiPanelSummary: {
+      panelCount: panelPayloads.length,
+      allPanelsCovered,
+      coveredPanels: completeness.coveredPanels,
+      missingRequiredPanels: completeness.missingRequiredPanels,
+      coverageRatio: completeness.coverageRatio,
+      surfaces: completeness.surfaces,
+      registration: completeness.registration,
+      captureGuidance: completeness.captureGuidance,
+      conflicts: completeness.conflicts,
+      conflictRuleCodes: completeness.conflictRuleCodes,
+      declarationProvenance: reconciled.declarationProvenance,
     },
   };
 }
@@ -891,7 +1076,7 @@ router.post(
       mimeType: req.file.mimetype,
       sizeBytes: req.file.size,
       sha256,
-      panelType: req.body.panelType || 'PDP',
+      panelType: normalizePanelType(req.body.panelType),
       filePath: storedPath,
       uploadedAt: new Date().toISOString(),
     };
@@ -934,15 +1119,18 @@ router.post('/inspections/:id/process', async (req, res, next) => {
       });
     }
 
-    const primaryImage = inspection.images[0];
-    let parsedOcr;
+    const forceReocr = req.query.force === 'true' || req.body?.force === true;
+    let pipelineResult;
     try {
-      const ocrResult = await sendImageToOcrService(primaryImage.filePath, primaryImage.panelType, {
-        height_cm: inspection.dimensions?.height_cm,
-        width_cm: inspection.dimensions?.width_cm,
+      pipelineResult = await processInspectionImagesPipeline({
+        images: inspection.images,
+        dimensions: inspection.dimensions,
         packageShape: inspection.packageShape,
+        pdpAreaSqCm: inspection.pdpAreaSqCm,
+        productCategory: inspection.productCategory,
+        explicitAllPanelsCovered: Boolean(inspection.allPanelsCovered),
+        forceReocr,
       });
-      parsedOcr = parseOcrPayload(ocrResult);
     } catch (ocrErr) {
       console.error(`[OCR ERROR] Inspection ${inspection.inspectionId} OCR failed:`, ocrErr.message);
       inspection.status = 'OCR_FAILED';
@@ -961,37 +1149,21 @@ router.post('/inspections/:id/process', async (req, res, next) => {
       });
     }
 
-    const fontCalibration = parsedOcr.fontCalibration || null;
-    const minObservedFontHeightMm = fontCalibration?.is_calibrated
-      ? fontCalibration.min_statutory_font_mm
-      : null;
-
-    const { declarations, evaluations, overallStatus } = runComplianceCheck({
-      textBlocks: parsedOcr.textBlocks,
-      pdpAreaSqCm: inspection.pdpAreaSqCm,
-      ruleVersions: DEFAULT_RULES,
-      context: {
-        minObservedFontHeightMm,
-        fontCalibration,
-        panelType: primaryImage.panelType || 'PDP',
-        allPanelsCovered: Boolean(inspection.allPanelsCovered),
-        productCategory: inspection.productCategory,
-      },
-    });
-
-    inspection.textBlocks = parsedOcr.textBlocks;
-    inspection.quality = parsedOcr.quality;
-    inspection.imageDimensions = parsedOcr.imageDimensions;
-    inspection.mlAnalysis = parsedOcr.mlAnalysis;
-    inspection.fontCalibration = fontCalibration;
-    inspection.declarations = declarations;
-    inspection.evaluations = evaluations;
-    inspection.overallStatus = overallStatus;
+    inspection.textBlocks = pipelineResult.textBlocks;
+    inspection.quality = pipelineResult.quality;
+    inspection.imageDimensions = pipelineResult.imageDimensions;
+    inspection.mlAnalysis = pipelineResult.mlAnalysis;
+    inspection.fontCalibration = pipelineResult.fontCalibration;
+    inspection.declarations = pipelineResult.declarations;
+    inspection.evaluations = pipelineResult.evaluations;
+    inspection.overallStatus = pipelineResult.overallStatus;
+    inspection.multiPanelSummary = pipelineResult.multiPanelSummary;
+    inspection.allPanelsCovered = pipelineResult.multiPanelSummary.allPanelsCovered;
     inspection.status = 'COMPLETED';
     inspection.ocrError = null;
-    inspection.isMockOcr = parsedOcr.isMockOcr;
-    inspection.ocrEngine = parsedOcr.ocrEngine;
-    inspection.dataSource = parsedOcr.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR';
+    inspection.isMockOcr = pipelineResult.isMockOcr;
+    inspection.ocrEngine = pipelineResult.ocrEngine;
+    inspection.dataSource = pipelineResult.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR';
     saveInspectionRecord(req.params.id, inspection);
 
     res.json({
@@ -1010,30 +1182,56 @@ router.post('/inspections/:id/process', async (req, res, next) => {
  */
 router.post(
   '/inspections/process',
-  uploadMiddleware.single('image'),
+  uploadMiddleware.fields([
+    { name: 'image', maxCount: 1 },
+    { name: 'images', maxCount: 6 },
+  ]),
   magicNumberValidationMiddleware,
   async (req, res, next) => {
+    const uploadedFiles = extractUploadedFiles(req);
     try {
-      const inspectionId = `insp-${crypto.randomUUID().slice(0, 8)}`;
-      const productName = String(req.body.productName || 'Uploaded Commodity Label').trim().slice(0, 200) || 'Uploaded Commodity Label';
-      const brandName = req.body.brandName ? String(req.body.brandName).trim().slice(0, 100) : null;
-      const packageShape = String(req.body.packageShape || 'RECTANGULAR').toUpperCase();
+      const existingInspectionId = req.body.existingInspectionId
+        ? String(req.body.existingInspectionId).trim()
+        : null;
+      const existingRecord = existingInspectionId ? inspectionsStore.get(existingInspectionId) : null;
+
+      if (existingInspectionId && !existingRecord) {
+        cleanupUploadedFiles(uploadedFiles);
+        return res.status(404).json({
+          success: false,
+          error: `Existing inspection '${existingInspectionId}' not found.`,
+        });
+      }
+
+      const inspectionId = existingRecord
+        ? existingRecord.inspectionId
+        : `insp-${crypto.randomUUID().slice(0, 8)}`;
+
+      const productName = req.body.productName
+        ? String(req.body.productName).trim().slice(0, 200) || 'Uploaded Commodity Label'
+        : existingRecord?.productName || 'Uploaded Commodity Label';
+      const brandName = req.body.brandName
+        ? String(req.body.brandName).trim().slice(0, 100)
+        : existingRecord?.brandName || null;
+      const packageShape = req.body.packageShape
+        ? String(req.body.packageShape).toUpperCase()
+        : existingRecord?.packageShape || 'RECTANGULAR';
 
       if (!['RECTANGULAR', 'CYLINDRICAL'].includes(packageShape)) {
-        safeUnlink(req.file?.path);
+        cleanupUploadedFiles(uploadedFiles);
         return res.status(400).json({
           success: false,
           error: "Invalid packageShape. Must be 'RECTANGULAR' or 'CYLINDRICAL'.",
         });
       }
 
-      let dimensions = { height_cm: 15, width_cm: 10, depth_cm: 5 };
+      let dimensions = existingRecord?.dimensions || { height_cm: 15, width_cm: 10, depth_cm: 5 };
       if (req.body.dimensions !== undefined) {
         if (typeof req.body.dimensions === 'string') {
           try {
             dimensions = JSON.parse(req.body.dimensions);
           } catch {
-            safeUnlink(req.file?.path);
+            cleanupUploadedFiles(uploadedFiles);
             return res.status(400).json({
               success: false,
               error: 'Invalid JSON in dimensions field.',
@@ -1042,52 +1240,74 @@ router.post(
         } else if (typeof req.body.dimensions === 'object' && req.body.dimensions !== null) {
           dimensions = req.body.dimensions;
         } else {
-          safeUnlink(req.file?.path);
+          cleanupUploadedFiles(uploadedFiles);
           return res.status(400).json({ success: false, error: 'dimensions must be a JSON object.' });
         }
       }
 
       const dimErr = validateDimensionsForShape(packageShape, dimensions);
       if (dimErr) {
-        safeUnlink(req.file?.path);
+        cleanupUploadedFiles(uploadedFiles);
         return res.status(400).json({ success: false, error: dimErr });
       }
 
       const pdpAreaSqCm = calculatePdpArea(packageShape, dimensions);
 
-      if (req.file) {
-        const sha256 = await sha256File(req.file.path);
-        const relativePath = await moveToInspectionDir(req.file.path, inspectionId, req.file.filename);
-        const storedPath = path.join(env.STORAGE_DIR, relativePath);
+      if (uploadedFiles.length > 0 || (existingRecord && existingRecord.images?.length > 0)) {
+        const panelTypes = parsePanelTypesInput(req.body, uploadedFiles.length);
+        const newImageEntries = [];
 
+        for (let idx = 0; idx < uploadedFiles.length; idx += 1) {
+          const file = uploadedFiles[idx];
+          const sha256 = await sha256File(file.path);
+          const relativePath = await moveToInspectionDir(file.path, inspectionId, file.filename);
+          const storedPath = path.join(env.STORAGE_DIR, relativePath);
+
+          newImageEntries.push({
+            id: crypto.randomUUID(),
+            inspectionId,
+            filename: file.filename,
+            originalName: file.originalname,
+            sizeBytes: file.size,
+            mimeType: file.mimetype,
+            sha256,
+            panelType: panelTypes[idx] || 'PDP',
+            filePath: storedPath,
+            uploadedAt: new Date().toISOString(),
+          });
+        }
+
+        const combinedImages = [...(existingRecord?.images || []), ...newImageEntries];
+        const primaryMetaSource = newImageEntries[0] || combinedImages[0];
         const imageMetadata = {
           inspectionId,
-          filename: req.file.filename,
-          originalName: req.file.originalname,
-          sizeBytes: req.file.size,
-          mimeType: req.file.mimetype,
-          sha256,
-        };
-        const internalImageEntry = {
-          id: crypto.randomUUID(),
-          ...imageMetadata,
-          panelType: req.body.panelType || 'PDP',
-          filePath: storedPath,
-          uploadedAt: new Date().toISOString(),
+          filename: primaryMetaSource.filename,
+          originalName: primaryMetaSource.originalName,
+          sizeBytes: primaryMetaSource.sizeBytes,
+          mimeType: primaryMetaSource.mimeType,
+          sha256: primaryMetaSource.sha256,
         };
 
-        let parsedOcr;
+        const refMm = req.body.referenceMarkerMm ? Number(req.body.referenceMarkerMm) : undefined;
+        const explicitAllPanelsCovered =
+          req.body.allPanelsCovered === true || req.body.allPanelsCovered === 'true';
+        const productCategory = req.body.productCategory
+          ? String(req.body.productCategory).trim().slice(0, 40)
+          : existingRecord?.productCategory;
+
+        let pipelineResult;
         try {
-          const refMm = req.body.referenceMarkerMm ? Number(req.body.referenceMarkerMm) : undefined;
-          const ocrResult = await sendImageToOcrService(storedPath, req.body.panelType || 'PDP', {
-            height_cm: dimensions?.height_cm,
-            width_cm: dimensions?.width_cm,
+          pipelineResult = await processInspectionImagesPipeline({
+            images: combinedImages,
+            dimensions,
             packageShape,
+            pdpAreaSqCm,
             referenceMarkerMm: Number.isFinite(refMm) && refMm > 0 ? refMm : undefined,
+            productCategory,
+            explicitAllPanelsCovered,
           });
-          parsedOcr = parseOcrPayload(ocrResult);
         } catch (ocrErr) {
-          console.error(`[OCR ERROR] One-shot inspection ${inspectionId} OCR failed:`, ocrErr.message);
+          console.error(`[OCR ERROR] Multi-panel inspection ${inspectionId} OCR failed:`, ocrErr.message);
           const failedRecord = {
             success: false,
             status: 'OCR_FAILED',
@@ -1099,8 +1319,8 @@ router.post(
             pdpAreaSqCm,
             quality: null,
             imageMetadata,
-            images: [internalImageEntry],
-            internalImagePath: storedPath,
+            images: combinedImages,
+            internalImagePath: combinedImages[0]?.filePath || null,
             textBlocks: [],
             declarations: {},
             evaluations: [],
@@ -1109,7 +1329,7 @@ router.post(
             isDemoMode: false,
             isMockOcr: false,
             dataSource: 'REAL_OCR',
-            createdAt: new Date().toISOString(),
+            createdAt: existingRecord?.createdAt || new Date().toISOString(),
           };
           saveInspectionRecord(inspectionId, failedRecord);
 
@@ -1121,28 +1341,6 @@ router.post(
           });
         }
 
-        const fontCalibration = parsedOcr.fontCalibration || null;
-        const minObservedFontHeightMm = fontCalibration?.is_calibrated
-          ? fontCalibration.min_statutory_font_mm
-          : null;
-
-        const panelType = req.body.panelType || 'PDP';
-        const allPanelsCovered = req.body.allPanelsCovered === true || req.body.allPanelsCovered === 'true';
-        const productCategory = req.body.productCategory ? String(req.body.productCategory).trim().slice(0, 40) : undefined;
-
-        const { declarations, evaluations, overallStatus } = runComplianceCheck({
-          textBlocks: parsedOcr.textBlocks,
-          pdpAreaSqCm,
-          ruleVersions: DEFAULT_RULES,
-          context: {
-            minObservedFontHeightMm,
-            fontCalibration,
-            panelType,
-            allPanelsCovered,
-            productCategory,
-          },
-        });
-
         const inspectionRecord = {
           success: true,
           status: 'COMPLETED',
@@ -1152,22 +1350,25 @@ router.post(
           packageShape,
           dimensions,
           pdpAreaSqCm,
-          quality: parsedOcr.quality,
+          productCategory,
+          quality: pipelineResult.quality,
           imageMetadata,
-          imageDimensions: parsedOcr.imageDimensions,
-          mlAnalysis: parsedOcr.mlAnalysis,
-          fontCalibration,
-          images: [internalImageEntry],
-          internalImagePath: storedPath,
-          textBlocks: parsedOcr.textBlocks,
-          declarations,
-          evaluations,
-          overallStatus,
+          imageDimensions: pipelineResult.imageDimensions,
+          mlAnalysis: pipelineResult.mlAnalysis,
+          fontCalibration: pipelineResult.fontCalibration,
+          images: combinedImages,
+          internalImagePath: combinedImages[0]?.filePath || null,
+          textBlocks: pipelineResult.textBlocks,
+          declarations: pipelineResult.declarations,
+          evaluations: pipelineResult.evaluations,
+          overallStatus: pipelineResult.overallStatus,
+          multiPanelSummary: pipelineResult.multiPanelSummary,
+          allPanelsCovered: pipelineResult.multiPanelSummary.allPanelsCovered,
           isDemoMode: false,
-          isMockOcr: parsedOcr.isMockOcr,
-          ocrEngine: parsedOcr.ocrEngine,
-          dataSource: parsedOcr.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR',
-          createdAt: new Date().toISOString(),
+          isMockOcr: pipelineResult.isMockOcr,
+          ocrEngine: pipelineResult.ocrEngine,
+          dataSource: pipelineResult.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR',
+          createdAt: existingRecord?.createdAt || new Date().toISOString(),
         };
 
         saveInspectionRecord(inspectionId, inspectionRecord);
@@ -1229,7 +1430,7 @@ router.post(
       saveInspectionRecord(inspectionId, inspectionRecord);
       return res.json(sanitizeInspection(inspectionRecord));
     } catch (error) {
-      safeUnlink(req.file?.path);
+      cleanupUploadedFiles(uploadedFiles);
       next(error);
     }
   }
@@ -1287,12 +1488,24 @@ router.patch('/inspections/:id/declarations/:fieldName', (req, res) => {
 
     record.declarations[fieldName] = {
       ...currentDecl,
+      hasConflict: false,
+      conflictSummary: null,
       isUserOverridden: true,
       overrideReason,
       overriddenBy: inspectorId,
       overriddenAt: new Date().toISOString(),
       normalizedValue,
     };
+  }
+
+  if (record.multiPanelSummary) {
+    const resolvedRuleCode = FIELD_TO_RULE_MAP[fieldName];
+    record.multiPanelSummary.conflicts = (record.multiPanelSummary.conflicts || []).filter(
+      (c) => c.field !== fieldName
+    );
+    if (resolvedRuleCode && record.multiPanelSummary.conflictRuleCodes) {
+      delete record.multiPanelSummary.conflictRuleCodes[resolvedRuleCode];
+    }
   }
 
   // Re-evaluate immediately using authoritative engine
@@ -1306,6 +1519,9 @@ router.patch('/inspections/:id/declarations/:fieldName', (req, res) => {
     context: {
       minObservedFontHeightMm,
       fontCalibration: record.fontCalibration || null,
+      allPanelsCovered: Boolean(record.multiPanelSummary?.allPanelsCovered ?? record.allPanelsCovered),
+      conflictRuleCodes: record.multiPanelSummary?.conflictRuleCodes || {},
+      productCategory: record.productCategory,
     },
   });
 

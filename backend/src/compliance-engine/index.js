@@ -64,6 +64,7 @@ export function runComplianceCheck({
   const ruleMap = Object.fromEntries(ruleVersions.map((r) => [r.ruleCode, r]));
 
   const evaluations = [];
+  const conflictRuleCodes = context.conflictRuleCodes || {};
 
   for (const { code, evaluator } of RULE_REGISTRY) {
     const ruleVersion = ruleMap[code];
@@ -72,6 +73,26 @@ export function runComplianceCheck({
       continue;
     }
     if (!ruleVersion.isActive) continue;
+
+    // Cross-panel conflict safety gate: conflicting declarations across captured views
+    // must route to NEEDS_REVIEW instead of arbitrarily trusting one panel.
+    if (conflictRuleCodes[code]) {
+      const conflict = conflictRuleCodes[code];
+      evaluations.push({
+        ruleCode: code,
+        ruleVersionId: ruleVersion.id,
+        title: ruleVersion.title || code,
+        legalCitation: ruleVersion.legalCitation || null,
+        isProvisional: Boolean(ruleVersion.isProvisional),
+        status: RuleStatus.NEEDS_REVIEW,
+        explanation:
+          `Cross-panel declaration conflict detected for "${conflict.field}" (${conflict.summary}). ` +
+          'Inspect both package surfaces and verify the authoritative printed value.',
+        evidenceSnippet: conflict.summary,
+        metadata: { conflict: true, panels: conflict.panels, values: conflict.values },
+      });
+      continue;
+    }
 
     const result = evaluator(declarations, ruleVersion, {
       pdpAreaSqCm,

@@ -16,10 +16,25 @@ from typing import Optional
 import cv2
 import numpy as np
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
-from app.schemas.ocr_schemas import OcrResponse, ImageMetadata, PanelType, MlAnalysisSummary, FontCalibrationSummary
+from app.schemas.ocr_schemas import (
+    OcrResponse,
+    ImageMetadata,
+    PanelType,
+    MlAnalysisSummary,
+    FontCalibrationSummary,
+    SurfaceMapSummary,
+    NormalizedSurfaceCoords,
+    ReconcileViewsRequest,
+)
 from app.preprocessing.quality_checker import assess_quality
 from app.preprocessing.image_cleaner import preprocess, resize_if_needed
 from app.preprocessing.font_calibrator import calibrate_and_measure_fonts
+from app.vision import (
+    map_package_surface,
+    register_package_views,
+    estimate_surface_coverage,
+    generate_capture_guidance,
+)
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
 from app.ml.inference import analyze_text_blocks, get_evaluation_report
@@ -141,6 +156,28 @@ async def process_image(
         b.model_copy(update=upd) for b, upd in zip(enriched_blocks, font_updates)
     ]
 
+    # Map package surface geometry, curvature, ORB fingerprint & normalized (u, v) coordinates
+    contour_hint = (
+        font_summary.get("reference_bbox_px")
+        if font_summary.get("calibration_method") == "PACKAGE_CONTOUR"
+        else None
+    )
+    surface_updates, surface_summary = map_package_surface(
+        scaled_image=scaled_image,
+        scale_factor=scale,
+        text_blocks=enriched_blocks,
+        declared_panel_type=panel_type.value,
+        package_shape=package_shape,
+        contour_bbox_orig=contour_hint,
+    )
+    enriched_blocks = [
+        b.model_copy(update={
+            "panel_type": upd["panel_type"],
+            "normalized_surface_coords": NormalizedSurfaceCoords(**upd["normalized_surface_coords"]),
+        })
+        for b, upd in zip(enriched_blocks, surface_updates)
+    ]
+
     is_mock = isinstance(engine, MockOCREngine) or bool(getattr(request.app.state, "is_mock", False))
     engine_name = getattr(request.app.state, "engine_name", "mock" if is_mock else "paddleocr")
 
@@ -164,4 +201,32 @@ async def process_image(
         full_extracted_text=full_text,
         ml_analysis=MlAnalysisSummary(**ml_summary),
         font_calibration=FontCalibrationSummary(**font_summary),
+        surface_map=SurfaceMapSummary(**surface_summary),
     )
+
+
+@router.post("/reconcile-views")
+def reconcile_views(payload: ReconcileViewsRequest):
+    """
+    Perform cross-view ORB+RANSAC geometric registration, surface coverage estimation,
+    and uncertainty-driven next-capture guidance across multiple uploaded panel views.
+    """
+    registration = register_package_views(payload.views)
+    coverage = estimate_surface_coverage(
+        views=payload.views,
+        registration_summary=registration,
+        package_shape=payload.package_shape,
+    )
+    guidance = generate_capture_guidance(
+        coverage_report=coverage,
+        views=payload.views,
+        detected_fields=payload.detected_fields,
+        low_confidence_fields=payload.low_confidence_fields,
+        conflicts=payload.conflicts,
+    )
+    return {
+        "success": True,
+        "registration": registration,
+        "coverage": coverage,
+        "capture_guidance": guidance,
+    }

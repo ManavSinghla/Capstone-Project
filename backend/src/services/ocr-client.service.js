@@ -115,3 +115,40 @@ export async function sendImageToOcrService(filePath, panelType = 'PDP', calibra
 
   throw lastError;
 }
+
+/**
+ * Calls the OCR service /reconcile-views endpoint to perform geometric ORB
+ * view registration, multi-surface coverage estimation, and adaptive capture
+ * guidance across multiple uploaded panels.
+ *
+ * Gracefully returns null if the endpoint is unreachable or times out so
+ * pure-JS reconciliation in the backend continues uninterrupted.
+ *
+ * @param {Object} payload - ReconcileViewsRequest body
+ * @returns {Promise<Object|null>}
+ */
+export async function reconcileViewsWithOcrService(payload) {
+  if (!payload || !Array.isArray(payload.views) || payload.views.length === 0) {
+    return null;
+  }
+
+  const baseUrl = String(env.OCR_SERVICE_URL || 'http://localhost:8000/api/v1/ocr/process-image');
+  const reconcileUrl = baseUrl.replace(/\/api\/v1\/ocr\/process-image\/?$/, '/api/v1/ocr/reconcile-views');
+
+  try {
+    const response = await fetch(reconcileUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    return await response.json();
+  } catch {
+    return null;
+  }
+}

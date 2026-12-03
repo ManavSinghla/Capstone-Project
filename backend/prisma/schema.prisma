@@ -78,6 +78,10 @@ model Inspection {
   images            UploadedImage[]
   declarations      ExtractedDeclaration[]
   evaluations       RuleEvaluation[]
+  surfaces          PackageSurface[]
+  observations      DeclarationObservation[]
+  conflicts         CrossPanelConflict[]
+  captureGuidance   CaptureGuidanceEvent[]
 
   @@map("inspections")
 }
@@ -119,6 +123,7 @@ model UploadedImage {
   createdAt      DateTime    @default(now()) @map("created_at")
 
   inspection     Inspection  @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  surfaces       PackageSurface[]
 
   @@map("uploaded_images")
 }
@@ -245,4 +250,81 @@ model RuleEvaluation {
 
   @@unique([inspectionId, ruleVersionId])
   @@map("rule_evaluations")
+}
+
+// =============================================================================
+//  Multi-Surface Package Inspection & Cross-Panel Evidence Reconciliation
+// =============================================================================
+
+model PackageSurface {
+  id                  String        @id @default(uuid())
+  inspectionId        String        @map("inspection_id")
+  uploadedImageId     String?       @map("uploaded_image_id")
+  panelType           PanelType     @default(PDP) @map("panel_type")
+  relationToPrimary   String        @default("PRIMARY_ANCHOR") @map("relation_to_primary")
+  coverageWeight      Float         @default(0.0) @map("coverage_weight")
+  regConfidence       Float         @default(1.0) @map("reg_confidence")
+  curvatureScore      Float         @default(0.0) @map("curvature_score")
+  isCurvedSurface     Boolean       @default(false) @map("is_curved_surface")
+  perspectiveSkewDeg  Float         @default(0.0) @map("perspective_skew_deg")
+  surfaceSummary      Json?         @map("surface_summary")
+  createdAt           DateTime      @default(now()) @map("created_at")
+
+  inspection          Inspection    @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  uploadedImage       UploadedImage? @relation(fields: [uploadedImageId], references: [id], onDelete: SetNull)
+  observations        DeclarationObservation[]
+
+  @@map("package_surfaces")
+}
+
+model DeclarationObservation {
+  id                     String          @id @default(uuid())
+  inspectionId           String          @map("inspection_id")
+  packageSurfaceId       String?         @map("package_surface_id")
+  panelType              PanelType       @default(PDP) @map("panel_type")
+  fieldType              String          @map("field_type")
+  rawText                String          @map("raw_text")
+  normalizedValue        String?         @map("normalized_value")
+  ocrConfidence          Float           @default(0.0) @map("ocr_confidence")
+  viewRegConfidence      Float           @default(1.0) @map("view_reg_confidence")
+  weightedScore          Float           @default(0.0) @map("weighted_score")
+  normalizedSurfaceBbox  Json?           @map("normalized_surface_bbox")
+  isSelectedPrimary      Boolean         @default(false) @map("is_selected_primary")
+  createdAt              DateTime        @default(now()) @map("created_at")
+
+  inspection             Inspection      @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  packageSurface         PackageSurface? @relation(fields: [packageSurfaceId], references: [id], onDelete: SetNull)
+
+  @@map("declaration_observations")
+}
+
+model CrossPanelConflict {
+  id               String     @id @default(uuid())
+  inspectionId     String     @map("inspection_id")
+  fieldType        String     @map("field_type")
+  ruleCode         String?    @map("rule_code")
+  distinctValues   Json       @map("distinct_values")
+  severity         String     @default("HIGH")
+  resolved         Boolean    @default(false)
+  resolutionNote   String?    @map("resolution_note")
+  createdAt        DateTime   @default(now()) @map("created_at")
+
+  inspection       Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@map("cross_panel_conflicts")
+}
+
+model CaptureGuidanceEvent {
+  id                 String     @id @default(uuid())
+  inspectionId       String     @map("inspection_id")
+  action             String
+  recommendedPanel   PanelType? @map("recommended_panel")
+  priorityScore      Float      @default(0.0) @map("priority_score")
+  reason             String
+  satisfied          Boolean    @default(false)
+  createdAt          DateTime   @default(now()) @map("created_at")
+
+  inspection         Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@map("capture_guidance_events")
 }

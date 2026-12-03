@@ -5,6 +5,15 @@ import { calculateClientPdpArea } from '../services/clientComplianceEngine';
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/tiff'];
 const MAX_SIZE_BYTES = 15 * 1024 * 1024;
 
+const PANEL_OPTIONS = [
+  { id: 'PDP', label: 'PDP (Front)' },
+  { id: 'BACK', label: 'Back' },
+  { id: 'SIDE_LEFT', label: 'Side L' },
+  { id: 'SIDE_RIGHT', label: 'Side R' },
+  { id: 'TOP', label: 'Top' },
+  { id: 'BOTTOM', label: 'Bottom' },
+];
+
 export default function ImageUploader({
   onImageSelected,
   dimensions,
@@ -13,8 +22,16 @@ export default function ImageUploader({
   onPackageShapeChange,
   isProcessing,
   dimensionError,
+  selectedPanelType = 'PDP',
+  onPanelTypeChange,
+  capturedPanels = [],
+  recommendedPanel = null,
+  hasActiveSession = false,
+  onResetSession,
+  fileInputRef: externalFileInputRef,
 }) {
-  const fileInputRef = useRef(null);
+  const internalFileInputRef = useRef(null);
+  const fileInputRef = externalFileInputRef || internalFileInputRef;
   const [isDragOver, setIsDragOver] = useState(false);
   const [fileError, setFileError] = useState(null);
 
@@ -22,41 +39,44 @@ export default function ImageUploader({
   const circVal = Number(dimensions?.circumference_cm || 0);
   const approxDiameter = circVal > 0 ? (circVal / Math.PI).toFixed(2) : null;
 
-  const validateAndSelect = (file) => {
+  const validateAndSelect = (fileList) => {
     setFileError(null);
-    if (!file || isProcessing) return;
+    const files = Array.from(fileList || []).slice(0, 6);
+    if (files.length === 0 || isProcessing) return;
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setFileError(`Unsupported file type "${file.type || 'unknown'}". Allowed: JPEG, PNG, WebP, TIFF.`);
-      return;
-    }
-    if (file.size === 0) {
-      setFileError('Selected file is empty (0 bytes).');
-      return;
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-      setFileError(`File size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds 15 MB limit.`);
-      return;
+    for (const file of files) {
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        setFileError(`Unsupported file type "${file.type || 'unknown'}". Allowed: JPEG, PNG, WebP, TIFF.`);
+        return;
+      }
+      if (file.size === 0) {
+        setFileError('Selected file is empty (0 bytes).');
+        return;
+      }
+      if (file.size > MAX_SIZE_BYTES) {
+        setFileError(`File size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds 15 MB limit.`);
+        return;
+      }
     }
 
-    onImageSelected(file);
+    onImageSelected(files.length === 1 ? files[0] : files, selectedPanelType);
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragOver(false);
     if (isProcessing) return;
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      validateAndSelect(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      validateAndSelect(e.dataTransfer.files);
     }
   };
 
   const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
+    const files = e.target.files ? Array.from(e.target.files) : [];
     // Reset value so re-selecting the same file after an error still fires onChange
     e.target.value = '';
-    if (file) {
-      validateAndSelect(file);
+    if (files.length > 0) {
+      validateAndSelect(files);
     }
   };
 
@@ -78,6 +98,51 @@ export default function ImageUploader({
         <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
           JPEG, PNG, WebP, TIFF (≤15MB)
         </span>
+      </div>
+
+      {/* Panel Selector for Multi-Surface Capture */}
+      <div className="mb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+          <span className="text-[11px] font-semibold text-slate-600">
+            Target Package Surface:
+          </span>
+          {hasActiveSession && onResetSession && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={onResetSession}
+              className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 underline cursor-pointer disabled:opacity-50"
+            >
+              Start New Package
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+          {PANEL_OPTIONS.map((opt) => {
+            const isSelected = selectedPanelType === opt.id;
+            const isCaptured = capturedPanels.includes(opt.id);
+            const isRecommended = recommendedPanel === opt.id && !isCaptured;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={isProcessing}
+                onClick={() => onPanelTypeChange?.(opt.id)}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-all cursor-pointer truncate ${
+                  isSelected
+                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                    : isRecommended
+                    ? 'bg-indigo-50 text-indigo-800 border-indigo-300 ring-1 ring-indigo-300'
+                    : isCaptured
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {opt.label}{isCaptured ? ' ✓' : ''}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Drag & Drop Area */}
@@ -103,6 +168,7 @@ export default function ImageUploader({
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           accept="image/jpeg,image/png,image/webp,image/tiff"
           className="hidden"
           disabled={isProcessing}
@@ -115,14 +181,21 @@ export default function ImageUploader({
         <p className="text-xs font-semibold text-slate-700">
           {isProcessing ? (
             'Running OCR extraction (waking free-tier container if idle)...'
+          ) : hasActiveSession ? (
+            <>
+              Add <span className="text-blue-600">{selectedPanelType}</span> photo to active inspection or{' '}
+              <span className="text-blue-600 underline">browse</span>
+            </>
           ) : (
             <>
-              Drop package photo here or <span className="text-blue-600 underline">browse</span>
+              Drop package photo(s) here or <span className="text-blue-600 underline">browse</span>
             </>
           )}
         </p>
         <p className="text-[11px] text-slate-500 mt-0.5">
-          Capture Principal Display Panel (PDP) flat & well-lit
+          {hasActiveSession
+            ? 'New panels reconcile automatically across PDP, Back & Side surfaces'
+            : 'Upload 1 panel now or select multiple surfaces together (flat & well-lit)'}
         </p>
       </button>
 
