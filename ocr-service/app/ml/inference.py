@@ -147,7 +147,7 @@ def predict_declaration_class(text: str) -> dict[str, Any]:
 
 def _mlp_predict_proba(features: dict[str, float]) -> dict[str, Any]:
     art = _load_dark_pattern_artifacts()
-    x = np.array([float(features[name]) for name in art["feature_names"]], dtype=np.float64)
+    x = np.array([features[name] for name in art["feature_names"]], dtype=np.float64)
     x = (x - art["scaler_mean"]) / art["scaler_scale"]
 
     h = x
@@ -186,13 +186,13 @@ def score_dark_pattern_block(
     """Compute visual prominence & CCPA dark-pattern risk for a single block."""
     w = max(1, img_width)
     h = max(1, img_height)
-    bw = max(1, int(bbox["x_max"]) - int(bbox["x_min"]))
-    bh = max(1, int(bbox["y_max"]) - int(bbox["y_min"]))
+    bw = max(1, bbox["x_max"] - bbox["x_min"])
+    bh = max(1, bbox["y_max"] - bbox["y_min"])
 
-    font_ratio_vs_title = min(1.0, float(font_height_px) / max(1.0, float(max_font_px)))
+    font_ratio_vs_title = min(1.0, font_height_px / max(1.0, max_font_px))
     # Approximate relative legibility against nominal 14px minimum readable body size at 800px scale
     min_readable_px = max(10.0, 0.018 * max(w, h))
-    rule7_ratio = min(3.0, float(font_height_px) / min_readable_px)
+    rule7_ratio = min(3.0, font_height_px / min_readable_px)
 
     # Edge proximity: 1.0 when pushed into outer 5% margins, 0.0 near center
     cx = (bbox["x_min"] + bbox["x_max"]) / (2.0 * w)
@@ -201,8 +201,8 @@ def score_dark_pattern_block(
     edge_proximity_score = max(0.0, min(1.0, 1.0 - (edge_dist / 0.25)))
 
     bbox_area_fraction = min(0.5, (bw * bh) / float(w * h))
-    blur_score_norm = min(1.0, max(0.0, float(blur_score) / 250.0))
-    glare_norm = min(1.0, max(0.0, float(glare_percentage) / 100.0))
+    blur_score_norm = min(1.0, max(0.0, blur_score / 250.0))
+    glare_norm = min(1.0, max(0.0, glare_percentage / 100.0))
 
     is_critical = 1.0 if predicted_field in ("MRP", "NET_QUANTITY", "EXPIRY_DATE", "UNIT_SALE_PRICE") else 0.0
     if predicted_field == "MRP":
@@ -216,7 +216,7 @@ def score_dark_pattern_block(
     features = {
         "font_ratio_vs_title": font_ratio_vs_title,
         "rule7_min_height_ratio": rule7_ratio,
-        "ocr_confidence": float(confidence),
+        "ocr_confidence": confidence,
         "edge_proximity_score": edge_proximity_score,
         "bbox_area_fraction": bbox_area_fraction,
         "blur_score_norm": blur_score_norm,
@@ -278,7 +278,7 @@ def analyze_text_blocks(
         dp = score_dark_pattern_block(
             text=b.text,
             predicted_field=field,
-            confidence=float(b.confidence),
+            confidence=b.confidence,
             bbox=bbox_dict,
             font_height_px=fh,
             max_font_px=max_font_px,
