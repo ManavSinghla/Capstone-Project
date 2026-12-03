@@ -7,11 +7,19 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
 import { reconcileMultiPanelObservations } from '../src/compliance-engine/cross-panel-reconciler.js';
 import { assessEvidenceCompleteness } from '../src/compliance-engine/evidence-completeness.js';
 import { runComplianceCheck } from '../src/compliance-engine/index.js';
 import { RuleStatus } from '../src/compliance-engine/types.js';
-import { DEFAULT_RULES, processInspectionImagesPipeline } from '../src/routes/api.router.js';
+import {
+  DEFAULT_RULES,
+  processInspectionImagesPipeline,
+  inspectionsStore,
+  getInspectionRecord,
+} from '../src/routes/api.router.js';
+import { env } from '../src/config/env.js';
 
 describe('Multi-Surface Cross-Panel Reconciliation & Completeness', () => {
   test('merges PDP and BACK declarations into a COMPLIANT multi-panel audit with provenance', () => {
@@ -303,5 +311,26 @@ describe('Multi-Surface Cross-Panel Reconciliation & Completeness', () => {
     assert.equal(images[1].panelType, 'SIDE_LEFT');
     assert.equal(images[2].panelType, 'SIDE_RIGHT');
     assert.deepEqual(result.multiPanelSummary.coveredPanels, ['PDP', 'SIDE_LEFT', 'SIDE_RIGHT']);
+  });
+
+  test('getInspectionRecord restores inspection snapshot from disk after in-memory store clear', () => {
+    const testId = 'insp-snap-test-1';
+    const dir = path.join(env.STORAGE_DIR, testId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'session.json'),
+      JSON.stringify({ inspectionId: testId, productName: 'Snapshot Cookie', status: 'COMPLETED' }),
+      'utf-8'
+    );
+    inspectionsStore.delete(testId);
+
+    try {
+      const restored = getInspectionRecord(testId);
+      assert.equal(restored?.inspectionId, testId);
+      assert.equal(restored?.productName, 'Snapshot Cookie');
+    } finally {
+      inspectionsStore.delete(testId);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

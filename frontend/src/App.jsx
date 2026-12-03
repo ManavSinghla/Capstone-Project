@@ -81,6 +81,7 @@ export default function App() {
 
   const objectUrlRef = useRef(null);
   const previewUrlsRef = useRef([]);
+  const panelSessionFilesRef = useRef([]);
   const uploaderInputRef = useRef(null);
   const evalSeqRef = useRef(0);
   const debounceTimerRef = useRef(null);
@@ -186,6 +187,7 @@ export default function App() {
     setActiveInspectionId(null);
     setDataSource('DEMO_PRESET');
     revokeAllPreviewUrls();
+    panelSessionFilesRef.current = [];
     setUploadedImages([]);
     setPanelPreviewUrls([]);
     setActivePanelIndex(0);
@@ -248,6 +250,7 @@ export default function App() {
     setActivePresetId('');
     setActiveInspectionId(null);
     setDataSource('IDLE');
+    panelSessionFilesRef.current = [];
     setUploadedImages([]);
     setPanelPreviewUrls([]);
     setActivePanelIndex(0);
@@ -389,6 +392,18 @@ export default function App() {
     const isAppendingLive = Boolean(activeInspectionId && dataSource !== 'DEMO_PRESET');
     const chosenPanel = panelTypeOverride || selectedPanelType || 'PDP';
     const newUrls = files.map((f) => URL.createObjectURL(f));
+    const multiPanels = ['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM'];
+    const remainingPanels = multiPanels.filter((p) => p !== chosenPanel);
+    const assignedPanels =
+      files.length === 1
+        ? [chosenPanel]
+        : chosenPanel === 'AUTO'
+        ? files.map(() => 'AUTO')
+        : files.map((_, idx) => (idx === 0 ? chosenPanel : remainingPanels[idx - 1] || 'BACK'));
+
+    const previousEntries = isAppendingLive ? [...panelSessionFilesRef.current] : [];
+    const newEntries = files.map((f, idx) => ({ file: f, panelType: assignedPanels[idx] || 'AUTO' }));
+    panelSessionFilesRef.current = [...previousEntries, ...newEntries];
 
     let nextPreviewUrls;
     if (isAppendingLive) {
@@ -431,32 +446,54 @@ export default function App() {
     setOcrError(null);
     setBackendError(null);
 
-    const formData = new FormData();
-    if (files.length === 1) {
-      formData.append('image', files[0]);
-      formData.append('panelType', chosenPanel);
-    } else {
-      const multiPanels = ['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM'];
-      const remainingPanels = multiPanels.filter((p) => p !== chosenPanel);
-      const assignedPanels = chosenPanel === 'AUTO'
-        ? files.map(() => 'AUTO')
-        : files.map((_, idx) => (idx === 0 ? chosenPanel : remainingPanels[idx - 1] || 'BACK'));
-      files.forEach((file) => formData.append('images', file));
-      formData.append('panelTypes', JSON.stringify(assignedPanels));
-    }
-    if (isAppendingLive) {
-      formData.append('existingInspectionId', activeInspectionId);
-    }
-    formData.append('packageShape', packageShape);
-    formData.append('dimensions', JSON.stringify(dimensions));
-    if (!isAppendingLive) {
-      formData.append('productName', files[0].name.replace(/\.[^/.]+$/, '') || 'Uploaded Product Label');
-    }
+    const buildFormData = (entries, reuseInspectionId = null) => {
+      const fd = new FormData();
+      if (entries.length === 1) {
+        fd.append('image', entries[0].file);
+        fd.append('panelType', entries[0].panelType);
+      } else {
+        entries.forEach((e) => fd.append('images', e.file));
+        fd.append('panelTypes', JSON.stringify(entries.map((e) => e.panelType)));
+      }
+      if (reuseInspectionId) {
+        fd.append('existingInspectionId', reuseInspectionId);
+      }
+      fd.append('packageShape', packageShape);
+      fd.append('dimensions', JSON.stringify(dimensions));
+      if (!reuseInspectionId && entries[0]?.file) {
+        fd.append('productName', entries[0].file.name.replace(/\.[^/.]+$/, '') || 'Uploaded Product Label');
+      }
+      return fd;
+    };
 
     try {
-      const result = await processInspection(formData);
+      let result = await processInspection(
+        buildFormData(newEntries, isAppendingLive ? activeInspectionId : null)
+      );
+
+      // Self-heal if Render restarted/redeployed and dropped previous in-memory panels
+      const expectedTotal = panelSessionFilesRef.current.length;
+      if (isAppendingLive && previousEntries.length > 0 && (result.images?.length || 0) < expectedTotal) {
+        result = await processInspection(buildFormData(panelSessionFilesRef.current, null));
+      }
+
+      if (Array.isArray(result.images) && result.images.length === panelSessionFilesRef.current.length) {
+        panelSessionFilesRef.current = panelSessionFilesRef.current.map((entry, idx) => ({
+          ...entry,
+          panelType: result.images[idx]?.panelType || entry.panelType,
+        }));
+      }
       applyOcrSuccessResult(result, nextPreviewUrls);
     } catch (err) {
+      if (err.status === 404 && panelSessionFilesRef.current.length > 0) {
+        try {
+          const recovered = await processInspection(buildFormData(panelSessionFilesRef.current, null));
+          applyOcrSuccessResult(recovered, nextPreviewUrls);
+          return;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
       if (err.code === 'OCR_FAILED' && err.data?.inspectionId) {
         setActiveInspectionId(err.data.inspectionId);
         setOverallStatus('OCR_FAILED');
@@ -473,7 +510,7 @@ export default function App() {
     }
   };
 
-  // Retry OCR on already-uploaded inspection without re-uploading
+  // Retry OCR on already-uploaded inspection without re-uploading (or rehydrate cleanly on 404)
   const handleRetryOcr = async () => {
     if (!activeInspectionId || isProcessing) return;
     setIsProcessing(true);
@@ -485,6 +522,27 @@ export default function App() {
         applyOcrSuccessResult(res.inspection);
       }
     } catch (err) {
+      if (err.status === 404 && panelSessionFilesRef.current.length > 0) {
+        try {
+          const entries = panelSessionFilesRef.current;
+          const fd = new FormData();
+          if (entries.length === 1) {
+            fd.append('image', entries[0].file);
+            fd.append('panelType', entries[0].panelType);
+          } else {
+            entries.forEach((e) => fd.append('images', e.file));
+            fd.append('panelTypes', JSON.stringify(entries.map((e) => e.panelType)));
+          }
+          fd.append('packageShape', packageShape);
+          fd.append('dimensions', JSON.stringify(dimensions));
+          fd.append('productName', productName || 'Uploaded Product Label');
+          const recovered = await processInspection(fd);
+          applyOcrSuccessResult(recovered);
+          return;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
       setOverallStatus('OCR_FAILED');
       setOcrError(err.message || 'Retry OCR failed.');
     } finally {

@@ -52,6 +52,8 @@ const ALLOWED_DECLARATION_FIELDS = new Set([
   'generic_name',
 ]);
 
+const SAFE_INSPECTION_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
+
 function saveInspectionRecord(id, record) {
   if (!inspectionsStore.has(id) && inspectionsStore.size >= MAX_STORED_INSPECTIONS) {
     const oldestKey = inspectionsStore.keys().next().value;
@@ -62,6 +64,32 @@ function saveInspectionRecord(id, record) {
     }
   }
   inspectionsStore.set(id, record);
+
+  if (SAFE_INSPECTION_ID_RE.test(id) && !id.startsWith('insp-preset-') && !record.isDemoMode) {
+    try {
+      const dir = path.join(env.STORAGE_DIR, id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify(record), 'utf-8');
+    } catch { /* ignore ephemeral FS errors */ }
+  }
+}
+
+export function getInspectionRecord(id) {
+  if (!id) return null;
+  if (inspectionsStore.has(id)) {
+    return inspectionsStore.get(id);
+  }
+  if (!SAFE_INSPECTION_ID_RE.test(id)) return null;
+  try {
+    const sessionFile = path.join(env.STORAGE_DIR, id, 'session.json');
+    if (fs.existsSync(sessionFile)) {
+      const raw = fs.readFileSync(sessionFile, 'utf-8');
+      const parsed = JSON.parse(raw);
+      inspectionsStore.set(id, parsed);
+      return parsed;
+    }
+  } catch { /* ignore corrupt or missing snapshot */ }
+  return null;
 }
 
 export function enrichInspectionRecord(record) {
@@ -1083,7 +1111,7 @@ router.post(
   uploadMiddleware.single('image'),
   magicNumberValidationMiddleware,
   async (req, res) => {
-    const inspection = inspectionsStore.get(req.params.id);
+    const inspection = getInspectionRecord(req.params.id);
     if (!inspection) {
       safeUnlink(req.file?.path);
       return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
@@ -1135,7 +1163,7 @@ router.get('/inspections/:id/process', (req, res) => {
  */
 router.post('/inspections/:id/process', async (req, res, next) => {
   try {
-    const inspection = inspectionsStore.get(req.params.id);
+    const inspection = getInspectionRecord(req.params.id);
     if (!inspection) {
       return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
     }
@@ -1221,9 +1249,9 @@ router.post(
       const existingInspectionId = req.body.existingInspectionId
         ? String(req.body.existingInspectionId).trim()
         : null;
-      const existingRecord = existingInspectionId ? inspectionsStore.get(existingInspectionId) : null;
+      const existingRecord = existingInspectionId ? getInspectionRecord(existingInspectionId) : null;
 
-      if (existingInspectionId && !existingRecord) {
+      if (existingInspectionId && !existingRecord && uploadedFiles.length === 0) {
         cleanupUploadedFiles(uploadedFiles);
         return res.status(404).json({
           success: false,
@@ -1233,6 +1261,8 @@ router.post(
 
       const inspectionId = existingRecord
         ? existingRecord.inspectionId
+        : existingInspectionId && SAFE_INSPECTION_ID_RE.test(existingInspectionId)
+        ? existingInspectionId
         : `insp-${crypto.randomUUID().slice(0, 8)}`;
 
       const productName = req.body.productName
@@ -1469,7 +1499,7 @@ router.post(
  * Fetch full inspection details & results (PRD 9.1).
  */
 router.get('/inspections/:id', (req, res) => {
-  const record = inspectionsStore.get(req.params.id);
+  const record = getInspectionRecord(req.params.id);
   if (!record) {
     return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
   }
@@ -1481,7 +1511,7 @@ router.get('/inspections/:id', (req, res) => {
  * Human override of extracted declaration with audit logging and immediate re-evaluation (PRD 9.1 / FR-5.3).
  */
 router.patch('/inspections/:id/declarations/:fieldName', (req, res) => {
-  const record = inspectionsStore.get(req.params.id);
+  const record = getInspectionRecord(req.params.id);
   if (!record) {
     return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
   }
@@ -1572,7 +1602,7 @@ router.patch('/inspections/:id/declarations/:fieldName', (req, res) => {
  */
 router.get('/inspections/:id/report.pdf', (req, res, next) => {
   try {
-    const record = inspectionsStore.get(req.params.id);
+    const record = getInspectionRecord(req.params.id);
     if (!record) {
       return res.status(404).json({
         success: false,
@@ -1620,7 +1650,7 @@ router.post('/report/generate', validateBody(reportGenerateSchema), (req, res, n
     const pdpAreaSqCm = data.pdpAreaSqCm || calculatePdpArea(packageShape, dimensions);
 
     // If stored inspection exists, attach its verified disk image exhibit safely
-    const stored = data.inspectionId ? inspectionsStore.get(data.inspectionId) : null;
+    const stored = data.inspectionId ? getInspectionRecord(data.inspectionId) : null;
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="compliance-memo-${inspectionId}.pdf"`);
@@ -1705,7 +1735,7 @@ router.post('/compliance/re-evaluate', validateBody(reEvaluateSchema), (req, res
  * Public verification & cryptographic audit trail endpoint (Section 63 BSA, 2023).
  */
 router.get('/inspections/:id/verify', (req, res) => {
-  const record = inspectionsStore.get(req.params.id);
+  const record = getInspectionRecord(req.params.id);
   if (!record) {
     return res.status(404).json({ success: false, error: `Inspection ${req.params.id} not found.` });
   }
