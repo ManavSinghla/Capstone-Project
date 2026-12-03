@@ -11,6 +11,7 @@ import MLInsightsCard from './components/MLInsightsCard';
 import MLBenchmarkModal from './components/MLBenchmarkModal';
 import FontCalibrationCard from './components/FontCalibrationCard';
 import MultiPanelCoverageCard from './components/MultiPanelCoverageCard';
+import PoseCameraModal from './components/PoseCameraModal';
 import { PRESETS, calculateClientPdpArea } from './services/clientComplianceEngine';
 import {
   evaluatePreset,
@@ -65,6 +66,7 @@ export default function App() {
   const [selectedPanelType, setSelectedPanelType] = useState('PDP');
   const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
   const [isMlModalOpen, setIsMlModalOpen] = useState(false);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
 
   // UI & Error State
   const [selectedBlockId, setSelectedBlockId] = useState(null);
@@ -605,6 +607,7 @@ export default function App() {
               recommendedPanel={multiPanelSummary?.captureGuidance?.recommended_next_panel || null}
               hasActiveSession={Boolean(activeInspectionId && dataSource !== 'DEMO_PRESET')}
               onResetSession={resetToCustomInspection}
+              onOpenCamera={() => setIsCameraOpen(true)}
               fileInputRef={uploaderInputRef}
             />
 
@@ -615,6 +618,10 @@ export default function App() {
                 activePanelIndex={activePanelIndex}
                 onSelectPanelIndex={setActivePanelIndex}
                 onRequestCapturePanel={handleRequestCapturePanel}
+                onOpenCameraForPanel={(pt) => {
+                  setSelectedPanelType(pt);
+                  setIsCameraOpen(true);
+                }}
                 isProcessing={isProcessing}
               />
             )}
@@ -694,6 +701,18 @@ export default function App() {
       <MLBenchmarkModal
         isOpen={isMlModalOpen}
         onClose={() => setIsMlModalOpen(false)}
+      />
+
+      <PoseCameraModal
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        selectedPanelType={selectedPanelType}
+        onPanelTypeChange={setSelectedPanelType}
+        capturedPanels={multiPanelSummary?.coveredPanels || []}
+        packageShape={packageShape}
+        isProcessing={isProcessing}
+        multiPanelSummary={multiPanelSummary}
+        onCaptureImage={handleImageSelected}
       />
 
       <footer className="bg-white border-t border-slate-200 py-3.5 px-4 sm:px-6 text-center text-[11px] sm:text-xs text-slate-500">

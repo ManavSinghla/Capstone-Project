@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { UploadCloud, ImageIcon, Box, AlertCircle } from './Icons';
+import { UploadCloud, ImageIcon, Box, AlertCircle, Camera } from './Icons';
 import { calculateClientPdpArea } from '../services/clientComplianceEngine';
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/tiff'];
@@ -28,6 +28,7 @@ export default function ImageUploader({
   recommendedPanel = null,
   hasActiveSession = false,
   onResetSession,
+  onOpenCamera,
   fileInputRef: externalFileInputRef,
 }) {
   const internalFileInputRef = useRef(null);
@@ -198,6 +199,18 @@ export default function ImageUploader({
             : 'Upload 1 panel now or select multiple surfaces together (flat & well-lit)'}
         </p>
       </button>
+
+      {onOpenCamera && (
+        <button
+          type="button"
+          disabled={isProcessing}
+          onClick={onOpenCamera}
+          className="mt-2.5 w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+        >
+          <Camera className="w-4 h-4 text-emerald-400" />
+          <span>Open Live Pose Camera (Auto-Capture {selectedPanelType})</span>
+        </button>
+      )}
 
       {fileError && (
         <div role="alert" className="mt-2.5 flex items-start gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">

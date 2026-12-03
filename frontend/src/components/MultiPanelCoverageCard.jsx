@@ -1,5 +1,5 @@
 import React from 'react';
-import { Box, CheckCircle, AlertTriangle, AlertCircle, UploadCloud } from './Icons';
+import { Box, CheckCircle, AlertTriangle, AlertCircle, UploadCloud, Camera } from './Icons';
 
 const PANEL_LABELS = {
   PDP: 'PDP (Front)',
@@ -16,6 +16,7 @@ export default function MultiPanelCoverageCard({
   activePanelIndex = 0,
   onSelectPanelIndex,
   onRequestCapturePanel,
+  onOpenCameraForPanel,
   isProcessing = false,
 }) {
   if (!multiPanelSummary) return null;
@@ -152,16 +153,31 @@ export default function MultiPanelCoverageCard({
             </span>
             {captureGuidance.summary}
           </div>
-          {captureGuidance.recommended_next_panel && onRequestCapturePanel && (
-            <button
-              type="button"
-              disabled={isProcessing}
-              onClick={() => onRequestCapturePanel(captureGuidance.recommended_next_panel, true)}
-              className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-semibold transition-colors cursor-pointer"
-            >
-              <UploadCloud className="w-3.5 h-3.5" />
-              Add {captureGuidance.recommended_next_panel}
-            </button>
+          {captureGuidance.recommended_next_panel && (onRequestCapturePanel || onOpenCameraForPanel) && (
+            <div className="shrink-0 flex items-center gap-1.5">
+              {onOpenCameraForPanel && (
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => onOpenCameraForPanel(captureGuidance.recommended_next_panel)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                  Cam
+                </button>
+              )}
+              {onRequestCapturePanel && (
+                <button
+                  type="button"
+                  disabled={isProcessing}
+                  onClick={() => onRequestCapturePanel(captureGuidance.recommended_next_panel, true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                >
+                  <UploadCloud className="w-3.5 h-3.5" />
+                  Add {captureGuidance.recommended_next_panel}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
