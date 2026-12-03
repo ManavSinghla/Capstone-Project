@@ -651,6 +651,9 @@ const reEvaluateSchema = z.object({
   context: z.object({
     minObservedFontHeightMm: z.number().finite().positive().nullable().optional(),
     fontCalibration: z.any().nullable().optional(),
+    allPanelsCovered: z.boolean().optional(),
+    panelType: z.string().trim().max(30).optional(),
+    productCategory: z.string().trim().max(40).optional(),
   }).optional(),
 });
 
@@ -1110,11 +1113,21 @@ router.post(
           ? fontCalibration.min_statutory_font_mm
           : null;
 
+        const panelType = req.body.panelType || 'PDP';
+        const allPanelsCovered = req.body.allPanelsCovered === true || req.body.allPanelsCovered === 'true';
+        const productCategory = req.body.productCategory ? String(req.body.productCategory).trim().slice(0, 40) : undefined;
+
         const { declarations, evaluations, overallStatus } = runComplianceCheck({
           textBlocks: parsedOcr.textBlocks,
           pdpAreaSqCm,
           ruleVersions: DEFAULT_RULES,
-          context: { minObservedFontHeightMm, fontCalibration },
+          context: {
+            minObservedFontHeightMm,
+            fontCalibration,
+            panelType,
+            allPanelsCovered,
+            productCategory,
+          },
         });
 
         const inspectionRecord = {

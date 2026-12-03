@@ -47,7 +47,11 @@ def test_dark_pattern_scorer_distinguishes_prominent_vs_hidden():
         glare_percentage=65.0,
     )
     assert clear["risk_score"] < hidden["risk_score"]
-    assert hidden["risk_label"] in ("LOW_PROMINENCE_WARNING", "DECEPTIVE_DARK_PATTERN")
+    assert hidden["risk_label"] in (
+        "LOW_PROMINENCE_WARNING",
+        "POTENTIALLY_MISLEADING_PRESENTATION",
+        "DECEPTIVE_DARK_PATTERN",
+    )
 
 
 def test_ocr_endpoint_returns_ml_enrichment():

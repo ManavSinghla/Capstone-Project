@@ -290,7 +290,7 @@ def analyze_text_blocks(
 
         if field != "OTHER_NOISE" and pred["ml_confidence"] >= 0.55:
             statutory_risk_scores.append(dp["risk_score"])
-            if dp["risk_label"] == "DECEPTIVE_DARK_PATTERN":
+            if dp["risk_label"] in ("POTENTIALLY_MISLEADING_PRESENTATION", "DECEPTIVE_DARK_PATTERN"):
                 warnings.append(
                     f"{field} declaration ('{b.text[:45]}') exhibits low visual prominence / edge crowding (risk {dp['risk_score']:.2f})."
                 )

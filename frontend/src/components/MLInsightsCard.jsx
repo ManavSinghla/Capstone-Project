@@ -35,9 +35,9 @@ export default function MLInsightsCard({ mlAnalysis = null, onOpenBenchmarks }) 
           </div>
           <div>
             <h3 className="text-xs font-bold text-slate-800 flex flex-wrap items-center gap-1.5">
-              Neuro-Symbolic ML & Dark-Pattern Audit
+              Neuro-Symbolic ML &amp; Visual Prominence Risk
               <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                CCPA 2023 · Rule 7
+                Advisory · Rule 7 / Legibility
               </span>
             </h3>
             <p className="text-[11px] text-slate-500">
@@ -47,7 +47,7 @@ export default function MLInsightsCard({ mlAnalysis = null, onOpenBenchmarks }) 
         </div>
         <div className="flex items-center gap-1.5">
           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${riskBadge}`}>
-            Dark-Pattern Risk: {dark_pattern_risk} ({scorePct}%)
+            Prominence Risk: {dark_pattern_risk} ({scorePct}%)
           </span>
           {onOpenBenchmarks && (
             <button
@@ -73,7 +73,7 @@ export default function MLInsightsCard({ mlAnalysis = null, onOpenBenchmarks }) 
           </span>
         </div>
         <div className="bg-slate-50 rounded-lg p-2 border border-slate-200/80">
-          <span className="text-[10px] text-slate-500 block">Prominence Score</span>
+          <span className="text-[10px] text-slate-500 block">Legibility Clarity</span>
           <span className={`text-xs font-extrabold ${isHigh ? 'text-rose-600' : isMedium ? 'text-amber-600' : 'text-emerald-700'}`}>
             {100 - scorePct}% Clear
           </span>
@@ -107,7 +107,7 @@ export default function MLInsightsCard({ mlAnalysis = null, onOpenBenchmarks }) 
         <div className="p-2.5 rounded-lg text-[11px] leading-snug flex items-start gap-2 bg-emerald-50 text-emerald-800 border border-emerald-200">
           <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <div>
-            No deceptive visual prominence or fine-print crowding detected across mandatory declarations.
+            No low-prominence or fine-print crowding warnings flagged across extracted statutory declarations (advisory visual heuristic).
           </div>
         </div>
       )}

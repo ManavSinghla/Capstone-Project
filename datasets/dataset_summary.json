@@ -1,5 +1,8 @@
 {
   "seed": 42,
+  "benchmark_scope": "SYNTHETIC_AND_OPEN_ENTITY_AUGMENTED",
+  "split_strategy": "Disjoint entity-group and phrasing-template partitioning before sample generation & OCR noise injection",
+  "limitations_note": "Benchmark validates OCR-text classification and layout heuristics on entity-disjoint splits; independent real-world packaging photograph benchmark (IndiaPack-Real) should be evaluated separately.",
   "source_datasets": [
     {
       "name": "FoodIntake/openfoodfacts_package_weights",
@@ -18,33 +21,38 @@
     }
   ],
   "declaration_dataset": {
-    "total_samples": 4700,
+    "total_samples": 4704,
     "splits": {
       "train": 3290,
-      "val": 702,
-      "test": 708
+      "val": 707,
+      "test": 707
     },
     "num_classes": 10,
     "class_distribution": {
-      "GENERIC_NAME": 450,
-      "UNIT_SALE_PRICE": 450,
-      "CUSTOMER_CARE": 450,
-      "EXPIRY_DATE": 450,
-      "MRP": 500,
-      "OTHER_NOISE": 550,
-      "MFG_DATE": 450,
+      "UNIT_SALE_PRICE": 451,
       "NET_QUANTITY": 500,
-      "COUNTRY_OF_ORIGIN": 400,
-      "MANUFACTURER": 500
+      "MANUFACTURER": 500,
+      "CUSTOMER_CARE": 451,
+      "OTHER_NOISE": 549,
+      "EXPIRY_DATE": 451,
+      "MRP": 500,
+      "MFG_DATE": 451,
+      "GENERIC_NAME": 451,
+      "COUNTRY_OF_ORIGIN": 400
     }
   },
-  "dark_pattern_dataset": {
+  "visual_prominence_dataset": {
     "total_samples": 2100,
     "splits": {
       "train": 1469,
       "val": 314,
       "test": 317
     },
-    "num_classes": 3
+    "num_classes": 3,
+    "label_names": [
+      "CLEAR_PROMINENT",
+      "LOW_PROMINENCE_WARNING",
+      "POTENTIALLY_MISLEADING_PRESENTATION"
+    ]
   }
 }
