@@ -8,9 +8,9 @@
 
 | Category | Status | Verified Evidence |
 |---|---|---|
-| **Backend Compliance, 15-Step Pipeline & APIs** | **Implemented & Verified** | `cd backend && npm test`: **119/119 passed** across **37 suites** |
-| **OCR Service Vision, Calibration & Prominence** | **Implemented & Verified** (with `MockOCREngine` / synthetic frames locally) | `cd ocr-service && py -m pytest -v`: **43/43 passed** |
-| **Frontend Smart Inspection & Research UI** | **Implemented & Verified** | `cd frontend && npm run build` (**54 modules**, `1.69s`); `node --test tests/*.test.js`: **12/12 passed** across **2 suites** |
+| **Backend Compliance, 15-Step Pipeline & APIs** | **Implemented & Verified** | `cd backend && npm test`: **120/120 passed** across **37 suites** |
+| **OCR Service Vision, Calibration & Prominence** | **Implemented & Verified** (with `MockOCREngine` / synthetic frames locally) | `cd ocr-service && py -m pytest -v`: **50/50 passed** |
+| **Frontend Smart Inspection & Research UI** | **Implemented & Verified** | `cd frontend && npm run build` (**54 modules**); `node --test tests/*.test.js`: **13/13 passed** across **2 suites** |
 | **Benchmarking & 8-Config Ablation Suite** | **Implemented & Verified** | `py -m pytest ml/benchmark/test_benchmark_suite.py -v`: **6/6 passed**; `py ml/benchmark/run_benchmarks.py --scope all --seed 42` exported JSON, CSV, 12 SVG/PNG charts |
 | **Prisma Schema & SQL Migration** | **Implemented & Schema-Validated** | `npx prisma validate` passes across all **19 SQL tables** (`20261204000000_detectability_research_extensions/migration.sql`) |
 | **PaddleOCR Neural Inference (`PaddleOCREngine`)** | **Environment-Conditional** | Implemented in `ocr-service/app/engines/paddle_engine.py` and Docker image; `paddleocr`/`paddlepaddle` absent in local Windows Python 3.14.7 |
