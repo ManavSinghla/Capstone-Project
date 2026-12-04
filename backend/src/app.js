@@ -18,6 +18,7 @@ import morgan from 'morgan';
 import { env } from './config/env.js';
 import { errorHandler } from './middlewares/error.middleware.js';
 import { createRateLimiter } from './middlewares/rate-limit.middleware.js';
+import { attachInspectorContext } from './middlewares/auth.middleware.js';
 import apiRouter from './routes/api.router.js';
 
 const app = express();
@@ -55,6 +56,7 @@ app.use(express.urlencoded({ extended: false }));
 
 // --- Routes ------------------------------------------------------------------
 const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 120 });
+app.use(attachInspectorContext);
 
 // Primary API routes (/api/v1 and /api)
 app.use('/api/v1', apiLimiter, apiRouter);

@@ -149,6 +149,15 @@ export function buildCompliancePdfDocument(options = {}) {
     isMockOcr = false,
     inspectorName = 'Authorized Enforcement Officer',
     officerDesignation = 'Legal Metrology Inspector, Central/State Cell',
+    sessionStatus = null,
+    terminationReason = null,
+    captureBudget = null,
+    capturesUsed = null,
+    detectabilitySummary = null,
+    negativeEvidence = null,
+    measurementIntervals = null,
+    prominenceAnalysis = null,
+    captureRecommendations = null,
   } = options;
 
   const doc = new PDFDocument({
@@ -334,6 +343,146 @@ export function buildCompliancePdfDocument(options = {}) {
     }
   }
   doc.y += 12;
+
+  // --- SECTION 5A–5D: Evidence Stratification (Verified vs Estimated vs Negative Evidence vs Uncertain) ---
+  const hasResearchTelemetry = Boolean(
+    sessionStatus ||
+      detectabilitySummary ||
+      (negativeEvidence && Object.keys(negativeEvidence).length > 0) ||
+      (Array.isArray(measurementIntervals) && measurementIntervals.length > 0) ||
+      prominenceAnalysis
+  );
+
+  if (hasResearchTelemetry) {
+    // 5A. Verified Results
+    const verifiedEvals = (evaluations || []).filter(
+      (e) => String(e.status || e.verdict || '').toUpperCase() === 'COMPLIANT'
+    );
+    const confirmedNonCompliant = (evaluations || []).filter(
+      (e) => String(e.status || e.verdict || '').toUpperCase() === 'NON_COMPLIANT'
+    );
+    ensureSpace(doc, 80);
+    drawSectionHeader(doc, L, W, '5A. VERIFIED RESULTS (HIGH-CONFIDENCE DETERMINATIONS)');
+    const verifiedRows = [
+      [
+        'Session Lifecycle Status',
+        sessionStatus
+          ? `${sessionStatus}${capturesUsed != null && captureBudget != null ? ` (${capturesUsed}/${captureBudget} captures)` : ''}`
+          : 'STANDARD_EVALUATION',
+      ],
+      ['Termination / Sufficiency Basis', safeStr(terminationReason, 'Evaluated against statutory ruleset')],
+      [
+        'Verified Compliant Rules',
+        verifiedEvals.length > 0
+          ? verifiedEvals.map((e) => e.ruleCode).join(', ')
+          : 'None yet',
+      ],
+      [
+        'Confirmed Non-Compliant Rules',
+        confirmedNonCompliant.length > 0
+          ? confirmedNonCompliant.map((e) => e.ruleCode).join(', ')
+          : 'None',
+      ],
+    ];
+    drawKeyValueTable(doc, L, W, verifiedRows, overallStatus);
+
+    // 5B. Estimated Physical Measurements (95% Confidence Intervals)
+    if (Array.isArray(measurementIntervals) && measurementIntervals.length > 0) {
+      ensureSpace(doc, 90);
+      drawSectionHeader(doc, L, W, '5B. ESTIMATED PHYSICAL MEASUREMENTS (95% CONFIDENCE INTERVALS)');
+      const miHeaders = ['Field / Scope', 'Est. Height', '95% CI [Low, High]', 'Calibration & Consistency', 'Verdict'];
+      const miWidths = [W * 0.18, W * 0.14, W * 0.24, W * 0.29, W * 0.15];
+      drawTableHeader(doc, L, W, miHeaders, miWidths);
+      measurementIntervals.slice(0, 10).forEach((mi, idx) => {
+        const estStr = mi.isValid && mi.estimatedMm != null ? `${Number(mi.estimatedMm).toFixed(2)} mm` : 'Uncalibrated';
+        const ciStr =
+          mi.isValid && mi.lowerBoundMm != null && mi.upperBoundMm != null
+            ? `[${Number(mi.lowerBoundMm).toFixed(2)}, ${Number(mi.upperBoundMm).toFixed(2)}] mm`
+            : 'N/A (No fabricated value)';
+        const calStr = `${safeStr(mi.calibrationMethod, 'UNCALIBRATED')} (${safeStr(mi.consistencyFlag, 'N/A')})`;
+        drawTableRow(
+          doc,
+          L,
+          W,
+          [safeStr(mi.fieldType), estStr, ciStr, calStr, statusLabel(mi.verdict)],
+          miWidths,
+          idx % 2 === 1,
+          mi.verdict === 'NON_COMPLIANT',
+          () => drawTableHeader(doc, L, W, miHeaders, miWidths)
+        );
+      });
+      doc.y += 8;
+    }
+
+    // 5C. Negative Evidence States & Detectability
+    if (negativeEvidence && typeof negativeEvidence === 'object' && Object.keys(negativeEvidence).length > 0) {
+      ensureSpace(doc, 90);
+      drawSectionHeader(doc, L, W, '5C. NEGATIVE EVIDENCE STATES & DECLARATION DETECTABILITY');
+      const neHeaders = ['Declaration', 'Evidence State', 'Coverage', 'Detectability', 'Manual Review'];
+      const neWidths = [W * 0.20, W * 0.26, W * 0.16, W * 0.18, W * 0.20];
+      drawTableHeader(doc, L, W, neHeaders, neWidths);
+      const neEntries = Object.values(negativeEvidence);
+      neEntries.forEach((ne, idx) => {
+        const covPct = ne.coverageCompleteness != null ? `${Math.round(Number(ne.coverageCompleteness) * 100)}%` : '—';
+        const detPct = ne.validatedDetectability != null ? `${Math.round(Number(ne.validatedDetectability) * 100)}%` : '—';
+        const flagReview = ne.requiresManualReview ? 'REQUIRED' : 'No';
+        drawTableRow(
+          doc,
+          L,
+          W,
+          [safeStr(ne.fieldType), safeStr(ne.state), covPct, detPct, flagReview],
+          neWidths,
+          idx % 2 === 1,
+          ne.state === 'MISSING_CONFIRMED' || ne.state === 'CONFLICTING_EVIDENCE',
+          () => drawTableHeader(doc, L, W, neHeaders, neWidths)
+        );
+      });
+      doc.y += 8;
+    }
+
+    // 5D. Uncertain Predictions, Unresolved Declarations & Visual Prominence Advisories
+    const uncertainEvals = (evaluations || []).filter(
+      (e) => String(e.status || e.verdict || '').toUpperCase() === 'NEEDS_REVIEW'
+    );
+    const unresolvedNe = negativeEvidence
+      ? Object.values(negativeEvidence).filter((ne) => ne.requiresManualReview)
+      : [];
+    ensureSpace(doc, 85);
+    drawSectionHeader(doc, L, W, '5D. UNCERTAIN PREDICTIONS & MANUAL REVIEW REQUIRED');
+    const uncertainRows = [
+      [
+        'Rules Requiring Manual Review',
+        uncertainEvals.length > 0
+          ? uncertainEvals.map((e) => `${e.ruleCode}`).join(', ')
+          : 'None',
+      ],
+      [
+        'Unresolved / Uncertain Declarations',
+        unresolvedNe.length > 0
+          ? unresolvedNe.map((u) => `${u.fieldType} (${u.state})`).join(', ')
+          : 'None',
+      ],
+      [
+        'Adaptive Capture Recommendations',
+        Array.isArray(captureRecommendations) && captureRecommendations.length > 0
+          ? captureRecommendations.slice(0, 2).map((r) => `${r.actionType} (${r.targetPanel || 'PACKAGE'}): ${r.guidanceText}`).join(' | ')
+          : 'No additional captures pending',
+      ],
+    ];
+    if (prominenceAnalysis) {
+      const ri = prominenceAnalysis.riskIndicators || {};
+      const activeRisks = Object.entries(ri)
+        .filter(([, v]) => Boolean(v))
+        .map(([k]) => k);
+      uncertainRows.push([
+        'Visual Prominence (Advisory Only)',
+        activeRisks.length > 0
+          ? `Flags: ${activeRisks.join(', ')} (Non-conclusive; lighting/capture factors separated)`
+          : 'No prominence anomalies flagged (Advisory Only)',
+      ]);
+    }
+    drawKeyValueTable(doc, L, W, uncertainRows, uncertainEvals.length > 0 ? 'NEEDS_REVIEW' : 'COMPLIANT');
+  }
 
   // --- SECTION 6A: Deceptive Packaging & Slack-Fill Assessment (Rule 5 & CPA 2019) ---
   const slackFill = analyzeSlackFill({

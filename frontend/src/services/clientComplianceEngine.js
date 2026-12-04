@@ -363,6 +363,20 @@ export const PRESETS = [
 export function calculateClientPdpArea(shape, dimensions = {}) {
   if (!dimensions || typeof dimensions !== 'object') return null;
   const s = String(shape || 'RECTANGULAR').toUpperCase();
+
+  if (s === 'OTHER') {
+    const explicitArea = Number(dimensions.pdpAreaSqCm ?? dimensions.pdp_area_sq_cm ?? 0);
+    if (Number.isFinite(explicitArea) && explicitArea > 0) {
+      return parseFloat(explicitArea.toFixed(2));
+    }
+    const h = Number(dimensions.height_cm ?? dimensions.height ?? 0);
+    const w = Number(dimensions.width_cm ?? dimensions.width ?? 0);
+    if (Number.isFinite(h) && h > 0 && Number.isFinite(w) && w > 0) {
+      return parseFloat((h * w).toFixed(2));
+    }
+    return null;
+  }
+
   const h = Number(dimensions.height_cm || 0);
   if (!Number.isFinite(h) || h <= 0) return null;
 
@@ -379,6 +393,40 @@ export function calculateClientPdpArea(shape, dimensions = {}) {
   return null;
 }
 
+export function validateDimensionsClient(shape, dims = {}) {
+  const s = String(shape || 'RECTANGULAR').toUpperCase();
+  if (!['RECTANGULAR', 'CYLINDRICAL', 'OTHER'].includes(s)) {
+    return 'Select a valid package shape (Rectangular, Cylindrical, or Other).';
+  }
+
+  if (s === 'OTHER') {
+    if (!dims || typeof dims !== 'object') return null;
+    for (const key of ['height_cm', 'width_cm', 'depth_cm', 'diameter_cm', 'circumference_cm', 'pdpAreaSqCm']) {
+      if (dims[key] !== undefined && dims[key] !== null && dims[key] !== '') {
+        const val = Number(dims[key]);
+        if (!Number.isFinite(val) || val < 0) {
+          return `Enter a non-negative value for ${key.replace(/_/g, ' ')}.`;
+        }
+      }
+    }
+    return null;
+  }
+
+  const h = Number(dims?.height_cm);
+  if (!Number.isFinite(h) || h <= 0) return 'Enter a positive Height (cm).';
+  if (s === 'CYLINDRICAL') {
+    const c = Number(dims?.circumference_cm);
+    const d = Number(dims?.diameter_cm);
+    if ((!Number.isFinite(c) || c <= 0) && (!Number.isFinite(d) || d <= 0)) {
+      return 'Enter a positive Circumference (cm).';
+    }
+  } else {
+    const w = Number(dims?.width_cm);
+    if (!Number.isFinite(w) || w <= 0) return 'Enter a positive Width (cm).';
+  }
+  return null;
+}
+
 export function requiredMinFontHeightMm(pdpAreaSqCm) {
   if (!pdpAreaSqCm || pdpAreaSqCm <= 0) return null;
   if (pdpAreaSqCm <= 50) return 1.0;
@@ -386,6 +434,286 @@ export function requiredMinFontHeightMm(pdpAreaSqCm) {
   if (pdpAreaSqCm <= 500) return 2.5;
   if (pdpAreaSqCm <= 2500) return 4.0;
   return 6.0;
+}
+
+export const STATUTORY_DECLARATION_FIELDS = Object.freeze([
+  'mrp',
+  'net_quantity',
+  'unit_sale_price',
+  'mfg_date',
+  'expiry_date',
+  'manufacturer',
+  'country_of_origin',
+  'customer_care',
+  'generic_name',
+]);
+
+export const DECLARATION_LABELS = Object.freeze({
+  mrp: 'MRP (Incl. Taxes)',
+  net_quantity: 'Net Quantity',
+  unit_sale_price: 'Unit Sale Price (USP)',
+  mfg_date: 'Mfg / Packing Date',
+  expiry_date: 'Best Before / Expiry',
+  manufacturer: 'Manufacturer / Packer',
+  country_of_origin: 'Country of Origin',
+  customer_care: 'Customer Care',
+  generic_name: 'Generic / Common Name',
+});
+
+export const NEGATIVE_EVIDENCE_META = Object.freeze({
+  PRESENT_VERIFIED: {
+    label: 'Present · Verified',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    description: 'Declaration detected and verified with high confidence.',
+  },
+  PRESENT_UNCERTAIN: {
+    label: 'Present · Uncertain',
+    badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+    description: 'Candidate text detected with low OCR/semantic confidence; requires review.',
+  },
+  CONFLICTING_EVIDENCE: {
+    label: 'Conflicting Evidence',
+    badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+    description: 'Distinct values extracted across different package views.',
+  },
+  UNREADABLE: {
+    label: 'Unreadable / Low Detectability',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+    description: 'Surface was captured, but blur, glare, resolution, or sub-minimum print prevents confirming absence.',
+  },
+  NOT_CAPTURED: {
+    label: 'Not Captured (<85% Cov)',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+    description: 'Applicable package surface has incomplete coverage; absence cannot be confirmed.',
+  },
+  MISSING_CONFIRMED: {
+    label: 'Missing Confirmed',
+    badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+    description: 'Applicable surfaces achieved >=85% coverage & >=70% detectability with no declaration found.',
+  },
+  NOT_APPLICABLE: {
+    label: 'Not Applicable',
+    badgeClass: 'bg-slate-100 text-slate-600 border-slate-200',
+    description: 'Statutory requirement does not apply to this commodity classification.',
+  },
+});
+
+export const SESSION_STATUS_META = Object.freeze({
+  INSPECTION_IN_PROGRESS: {
+    label: 'Inspection In Progress',
+    badgeClass: 'bg-blue-100 text-blue-800 border-blue-300',
+    dotClass: 'bg-blue-500',
+  },
+  ADDITIONAL_CAPTURE_REQUIRED: {
+    label: 'Additional Capture Required',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+    dotClass: 'bg-amber-500',
+  },
+  EVIDENCE_SUFFICIENT: {
+    label: 'Evidence Sufficient',
+    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    dotClass: 'bg-emerald-500',
+  },
+  MANUAL_REVIEW_REQUIRED: {
+    label: 'Manual Review Required',
+    badgeClass: 'bg-rose-100 text-rose-800 border-rose-300',
+    dotClass: 'bg-rose-500',
+  },
+  INSPECTION_COMPLETED: {
+    label: 'Inspection Completed',
+    badgeClass: 'bg-slate-800 text-white border-slate-700',
+    dotClass: 'bg-emerald-400',
+  },
+});
+
+export const PIPELINE_STEPS_15 = Object.freeze([
+  'Image Acquisition',
+  'Image Quality',
+  'Shape & Surface',
+  'Registration & Dedup',
+  'Local Calibration',
+  'OCR & Extraction',
+  'Detectability Map',
+  'Multi-View Fusion',
+  'Font Uncertainty',
+  'Visual Prominence',
+  'Negative Evidence',
+  'Compliance Rules',
+  'Adaptive Capture',
+  'Sufficiency Gate',
+  'Audit Report',
+]);
+
+export function mapDetectabilityBucket(coverageScore, detectability, explicitBucket = null) {
+  const cov = Number(coverageScore ?? 0);
+  const det = Number(detectability ?? 0);
+  if (explicitBucket && ['GREEN', 'YELLOW', 'RED', 'GREY'].includes(explicitBucket)) {
+    return explicitBucket;
+  }
+  if (!Number.isFinite(cov) || cov <= 0) return 'GREY';
+  if (det >= 0.72) return 'GREEN';
+  if (det >= 0.40) return 'YELLOW';
+  return 'RED';
+}
+
+export function getDetectabilityBucketUi(bucket) {
+  switch (bucket) {
+    case 'GREEN':
+      return {
+        bucket: 'GREEN',
+        label: 'Sufficient (>= 72%)',
+        cellClass: 'bg-emerald-500/85 hover:bg-emerald-600 text-white border-emerald-600',
+        pillClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+      };
+    case 'YELLOW':
+      return {
+        bucket: 'YELLOW',
+        label: 'Uncertain (40%–72%)',
+        cellClass: 'bg-amber-400/90 hover:bg-amber-500 text-slate-950 border-amber-500',
+        pillClass: 'bg-amber-100 text-amber-900 border-amber-300',
+      };
+    case 'RED':
+      return {
+        bucket: 'RED',
+        label: 'Insufficient (< 40%)',
+        cellClass: 'bg-rose-500/85 hover:bg-rose-600 text-white border-rose-600',
+        pillClass: 'bg-rose-100 text-rose-800 border-rose-300',
+      };
+    default:
+      return {
+        bucket: 'GREY',
+        label: 'Not Captured (0% Cov)',
+        cellClass: 'bg-slate-200 hover:bg-slate-300 text-slate-700 border-slate-300',
+        pillClass: 'bg-slate-100 text-slate-700 border-slate-300',
+      };
+  }
+}
+
+/**
+ * Computes normalized SVG/bar geometry [0..100%] for a MeasurementInterval
+ * against the Rule 7 Table-I threshold without fabricating invalid/uncalibrated bounds.
+ */
+export function computeUncertaintyBarGeometry(interval, explicitMaxMm = null) {
+  if (
+    !interval ||
+    !interval.isValid ||
+    interval.estimatedMm == null ||
+    interval.lowerBoundMm == null ||
+    interval.upperBoundMm == null
+  ) {
+    return {
+      isValid: false,
+      domainMaxMm: explicitMaxMm || 6.0,
+      lowerPct: null,
+      upperPct: null,
+      estPct: null,
+      thresholdPct: interval?.requiredMinMm
+        ? Math.min(96, Math.max(4, (Number(interval.requiredMinMm) / (explicitMaxMm || 6.0)) * 100))
+        : null,
+      overlapsThreshold: false,
+      verdict: interval?.verdict || 'NEEDS_REVIEW',
+    };
+  }
+
+  const lower = Number(interval.lowerBoundMm);
+  const upper = Number(interval.upperBoundMm);
+  const est = Number(interval.estimatedMm);
+  const req = interval.requiredMinMm != null ? Number(interval.requiredMinMm) : null;
+
+  const rawMax = Math.max(upper * 1.2, req ? req * 1.35 : 0, 3.5);
+  const domainMaxMm = Number((explicitMaxMm && explicitMaxMm > rawMax ? explicitMaxMm : rawMax).toFixed(2));
+  const toPct = (mm) => Number(Math.max(0, Math.min(100, (mm / domainMaxMm) * 100)).toFixed(2));
+
+  const overlapsThreshold = req != null && lower < req && upper >= req;
+  return {
+    isValid: true,
+    domainMaxMm,
+    lowerPct: toPct(lower),
+    upperPct: toPct(upper),
+    estPct: toPct(est),
+    thresholdPct: req != null ? toPct(req) : null,
+    overlapsThreshold,
+    verdict: interval.verdict || (req == null ? 'NEEDS_REVIEW' : lower >= req ? 'COMPLIANT' : upper < req ? 'NON_COMPLIANT' : 'NEEDS_REVIEW'),
+  };
+}
+
+export const RULE_TO_FIELD_MAP = Object.freeze({
+  RULE_6_1_E_MRP: 'mrp',
+  RULE_6_11_USP: 'unit_sale_price',
+  RULE_6_1_C_NET_QUANTITY: 'net_quantity',
+  RULE_6_1_D_MFG_DATE: 'mfg_date',
+  RULE_6_1_DA_EXPIRY: 'expiry_date',
+  RULE_6_1_A_MANUFACTURER: 'manufacturer',
+  RULE_6_1_AA_ORIGIN: 'country_of_origin',
+  RULE_6_2_CUSTOMER_CARE: 'customer_care',
+  RULE_6_1_B_GENERIC_NAME: 'generic_name',
+});
+
+/**
+ * Classifies each compliance rule result into Verified, Estimated, or Uncertain
+ * for explainable statutory compliance reporting.
+ */
+export function classifyComplianceEvidenceTier(evaluation, negativeEvidence = null, measurementIntervals = []) {
+  if (!evaluation) return { tier: 'UNCERTAIN', label: 'Uncertain / Unresolved' };
+
+  if (evaluation.isProvisional) {
+    return { tier: 'UNCERTAIN', label: 'Provisional / Unresolved' };
+  }
+
+  if (evaluation.ruleCode === 'RULE_7_FONT_SIZE') {
+    const minInterval =
+      (measurementIntervals || []).find((m) => m.fieldType === 'min_statutory') ||
+      (measurementIntervals || [])[0] ||
+      null;
+    if (!minInterval || !minInterval.isValid) {
+      return { tier: 'UNCERTAIN', label: 'Uncalibrated / Uncertain' };
+    }
+    if (evaluation.status === 'NEEDS_REVIEW') {
+      return { tier: 'UNCERTAIN', label: 'Threshold-Overlapping Estimate' };
+    }
+    if (minInterval.calibrationMethod === 'ARUCO_MARKER') {
+      return { tier: 'VERIFIED', label: 'Verified Fiducial Interval' };
+    }
+    return { tier: 'ESTIMATED', label: 'Estimated Interval (95% CI)' };
+  }
+
+  const field = RULE_TO_FIELD_MAP[evaluation.ruleCode];
+  const ne = field && negativeEvidence ? negativeEvidence[field] : null;
+  if (ne) {
+    if (ne.state === 'PRESENT_VERIFIED' || ne.state === 'MISSING_CONFIRMED' || ne.state === 'NOT_APPLICABLE') {
+      return { tier: 'VERIFIED', label: 'Verified Evidence' };
+    }
+    return { tier: 'UNCERTAIN', label: NEGATIVE_EVIDENCE_META[ne.state]?.label || 'Uncertain Evidence' };
+  }
+
+  if (evaluation.status === 'NEEDS_REVIEW') {
+    return { tier: 'UNCERTAIN', label: 'Uncertain / Needs Review' };
+  }
+  return { tier: 'VERIFIED', label: 'Verified Rule Outcome' };
+}
+
+export const PROMINENCE_RISK_ITEMS = Object.freeze([
+  { key: 'lowPrintedProminence', label: 'Low Printed Prominence', category: 'print' },
+  { key: 'insufficientCharacterHeight', label: 'Insufficient Character Height', category: 'print' },
+  { key: 'glareAffected', label: 'Specular Glare Artifact', category: 'lighting' },
+  { key: 'shadowAffected', label: 'Shadow Occlusion Artifact', category: 'lighting' },
+  { key: 'poorImageResolution', label: 'Poor Image Resolution / Blur', category: 'capture' },
+  { key: 'uncertainVisualEvidence', label: 'Uncertain Visual Evidence', category: 'evidence' },
+]);
+
+export function summarizeProminenceRisks(prominenceAnalysis = null) {
+  const ri = prominenceAnalysis?.riskIndicators || {};
+  const flags = PROMINENCE_RISK_ITEMS.map((item) => ({
+    ...item,
+    active: Boolean(ri[item.key]),
+  }));
+  return {
+    advisoryOnly: true,
+    activeCount: flags.filter((f) => f.active).length,
+    flags,
+    hasLightingArtifact: Boolean(ri.glareAffected || ri.shadowAffected),
+    hasGenuinePrintRisk: Boolean(ri.lowPrintedProminence || ri.insufficientCharacterHeight),
+  };
 }
 
 

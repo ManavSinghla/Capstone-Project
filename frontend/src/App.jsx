@@ -12,29 +12,28 @@ import MLBenchmarkModal from './components/MLBenchmarkModal';
 import FontCalibrationCard from './components/FontCalibrationCard';
 import MultiPanelCoverageCard from './components/MultiPanelCoverageCard';
 import PoseCameraModal from './components/PoseCameraModal';
-import { PRESETS, calculateClientPdpArea } from './services/clientComplianceEngine';
+import InspectionSessionHud from './components/InspectionSessionHud';
+import DetectabilityHeatmapCard from './components/DetectabilityHeatmapCard';
+import MeasurementUncertaintyCard from './components/MeasurementUncertaintyCard';
+import ProminenceRiskCard from './components/ProminenceRiskCard';
+import ResearchBenchmarkModal from './components/ResearchBenchmarkModal';
+import GroundTruthAnnotatorModal from './components/GroundTruthAnnotatorModal';
+import {
+  PRESETS,
+  calculateClientPdpArea,
+  validateDimensionsClient,
+} from './services/clientComplianceEngine';
 import {
   evaluatePreset,
   liveReEvaluate,
   processInspection,
+  appendCaptureToInspection,
+  completeInspectionSession,
+  patchDeclarationOverride,
   retryInspectionOcr,
   generatePdfReport,
   warmupOcrService,
 } from './services/api';
-
-function validateDimensionsClient(shape, dims = {}) {
-  const s = String(shape || 'RECTANGULAR').toUpperCase();
-  const h = Number(dims?.height_cm);
-  if (!Number.isFinite(h) || h <= 0) return 'Enter a positive Height (cm).';
-  if (s === 'CYLINDRICAL') {
-    const c = Number(dims?.circumference_cm);
-    if (!Number.isFinite(c) || c <= 0) return 'Enter a positive Circumference (cm).';
-  } else {
-    const w = Number(dims?.width_cm);
-    if (!Number.isFinite(w) || w <= 0) return 'Enter a positive Width (cm).';
-  }
-  return null;
-}
 
 export default function App() {
   // Inspection Identity & Mode State
@@ -64,8 +63,27 @@ export default function App() {
   const [panelPreviewUrls, setPanelPreviewUrls] = useState([]);
   const [activePanelIndex, setActivePanelIndex] = useState(0);
   const [selectedPanelType, setSelectedPanelType] = useState('AUTO');
+
+  // 15-Step Stateful Research Pipeline State
+  const [sessionStatus, setSessionStatus] = useState('INSPECTION_IN_PROGRESS');
+  const [captureBudget, setCaptureBudget] = useState(6);
+  const [capturesUsed, setCapturesUsed] = useState(0);
+  const [pipelineStep, setPipelineStep] = useState(0);
+  const [terminationReason, setTerminationReason] = useState('');
+  const [unresolvedDeclarations, setUnresolvedDeclarations] = useState([]);
+  const [detectabilitySummary, setDetectabilitySummary] = useState(null);
+  const [measurementIntervals, setMeasurementIntervals] = useState([]);
+  const [negativeEvidence, setNegativeEvidence] = useState(null);
+  const [evidenceCorrelationGroups, setEvidenceCorrelationGroups] = useState([]);
+  const [captureRecommendations, setCaptureRecommendations] = useState([]);
+  const [localCalibrations, setLocalCalibrations] = useState([]);
+  const [prominenceAnalysis, setProminenceAnalysis] = useState(null);
+
+  // Modals State
   const [isPenaltyModalOpen, setIsPenaltyModalOpen] = useState(false);
   const [isMlModalOpen, setIsMlModalOpen] = useState(false);
+  const [isResearchBenchmarkOpen, setIsResearchBenchmarkOpen] = useState(false);
+  const [isAnnotatorOpen, setIsAnnotatorOpen] = useState(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
 
   // UI & Error State
@@ -74,6 +92,7 @@ export default function App() {
   const [hoveredFieldKey, setHoveredFieldKey] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [isCompleting, setIsCompleting] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [ocrError, setOcrError] = useState(null);
   const [backendError, setBackendError] = useState(null);
@@ -92,12 +111,15 @@ export default function App() {
       objectUrlRef.current = null;
     }
     for (const u of previewUrlsRef.current) {
-      try { URL.revokeObjectURL(u); } catch { /* ignore */ }
+      try {
+        URL.revokeObjectURL(u);
+      } catch {
+        /* ignore */
+      }
     }
     previewUrlsRef.current = [];
   }, []);
 
-  // Cleanup any created object URLs on unmount
   useEffect(() => {
     return () => {
       revokeAllPreviewUrls();
@@ -105,14 +127,20 @@ export default function App() {
     };
   }, [revokeAllPreviewUrls]);
 
-  const setPreviewObjectUrl = (file) => {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-    }
-    const url = URL.createObjectURL(file);
-    objectUrlRef.current = url;
-    setImageUrl(url);
-  };
+  const clearResearchTelemetry = useCallback(() => {
+    setSessionStatus('INSPECTION_IN_PROGRESS');
+    setCapturesUsed(0);
+    setPipelineStep(0);
+    setTerminationReason('');
+    setUnresolvedDeclarations([]);
+    setDetectabilitySummary(null);
+    setMeasurementIntervals([]);
+    setNegativeEvidence(null);
+    setEvidenceCorrelationGroups([]);
+    setCaptureRecommendations([]);
+    setLocalCalibrations([]);
+    setProminenceAnalysis(null);
+  }, []);
 
   // Authoritative Backend Re-evaluation Runner (sequence-guarded against stale races)
   const runAuthoritativeEvaluation = useCallback(
@@ -132,7 +160,11 @@ export default function App() {
         const minObservedFontHeightMm = activeCalibration?.is_calibrated
           ? activeCalibration.min_statutory_font_mm
           : null;
+        const hasSpatial = Boolean(detectabilitySummary || negativeEvidence);
         const res = await liveReEvaluate({
+          inspectionId: activeInspectionId || undefined,
+          productName,
+          brandName,
           declarations: updatedDeclarations,
           packageShape: updatedShape,
           dimensions: updatedDims,
@@ -142,13 +174,19 @@ export default function App() {
             fontCalibration: activeCalibration || null,
             allPanelsCovered: Boolean(multiPanelSummary?.allPanelsCovered),
             conflictRuleCodes: multiPanelSummary?.conflictRuleCodes || {},
+            measurementIntervals: measurementIntervals.length > 0 ? measurementIntervals : undefined,
+            detectabilitySummary: detectabilitySummary || undefined,
+            negativeEvidence: detectabilitySummary ? undefined : negativeEvidence || undefined,
+            enableNegativeEvidenceGate: hasSpatial,
           },
         });
-        if (seq !== evalSeqRef.current) return; // Ignore stale response
+        if (seq !== evalSeqRef.current) return;
         setEvaluations(res.evaluations || []);
         setOverallStatus(res.overallStatus || 'NEEDS_REVIEW');
         setSlackFill(res.slackFill || null);
         setPenaltyInfo(res.penaltyInfo || null);
+        if (res.negativeEvidence) setNegativeEvidence(res.negativeEvidence);
+        if (res.detectabilitySummary) setDetectabilitySummary(res.detectabilitySummary);
         setOcrError(null);
       } catch (err) {
         if (seq !== evalSeqRef.current) return;
@@ -163,7 +201,16 @@ export default function App() {
         }
       }
     },
-    [fontCalibration, multiPanelSummary]
+    [
+      fontCalibration,
+      multiPanelSummary,
+      detectabilitySummary,
+      negativeEvidence,
+      measurementIntervals,
+      activeInspectionId,
+      productName,
+      brandName,
+    ]
   );
 
   const scheduleEvaluation = useCallback(
@@ -181,72 +228,77 @@ export default function App() {
   );
 
   // Load a Demo Preset via Backend Authoritative Evaluation
-  const loadDemoPreset = useCallback(async (preset) => {
-    const seq = ++evalSeqRef.current;
-    setActivePresetId(preset.id);
-    setActiveInspectionId(null);
-    setDataSource('DEMO_PRESET');
-    revokeAllPreviewUrls();
-    panelSessionFilesRef.current = [];
-    setUploadedImages([]);
-    setPanelPreviewUrls([]);
-    setActivePanelIndex(0);
-    setMultiPanelSummary(null);
-    setSelectedPanelType('AUTO');
-    setImageUrl(preset.imageUrl);
-    setImageDimensions({ width: 600, height: 600 });
-    setProductName(preset.productName);
-    setBrandName(preset.brandName);
-    setPackageShape(preset.packageShape);
-    setDimensions(preset.dimensions);
-    setQuality(preset.quality);
-    setTextBlocks(preset.textBlocks);
-    setOcrError(null);
-    setBackendError(null);
-    setDimensionError(null);
-    setSelectedBlockId(null);
-    setSelectedFieldKey(null);
-    setIsEvaluating(true);
+  const loadDemoPreset = useCallback(
+    async (preset) => {
+      const seq = ++evalSeqRef.current;
+      setActivePresetId(preset.id);
+      setActiveInspectionId(null);
+      setDataSource('DEMO_PRESET');
+      revokeAllPreviewUrls();
+      clearResearchTelemetry();
+      panelSessionFilesRef.current = [];
+      setUploadedImages([]);
+      setPanelPreviewUrls([]);
+      setActivePanelIndex(0);
+      setMultiPanelSummary(null);
+      setSelectedPanelType('AUTO');
+      setImageUrl(preset.imageUrl);
+      setImageDimensions({ width: 600, height: 600 });
+      setProductName(preset.productName);
+      setBrandName(preset.brandName);
+      setPackageShape(preset.packageShape);
+      setDimensions(preset.dimensions);
+      setQuality(preset.quality);
+      setTextBlocks(preset.textBlocks);
+      setOcrError(null);
+      setBackendError(null);
+      setDimensionError(null);
+      setSelectedBlockId(null);
+      setSelectedFieldKey(null);
+      setIsEvaluating(true);
 
-    try {
-      const res = await evaluatePreset(preset.id);
-      if (seq !== evalSeqRef.current) return;
-      setActiveInspectionId(res.inspectionId || null);
-      setDeclarations(res.declarations || {});
-      setOriginalAiDeclarations(JSON.parse(JSON.stringify(res.declarations || {})));
-      setEvaluations(res.evaluations || []);
-      setOverallStatus(res.overallStatus || 'NEEDS_REVIEW');
-      setSlackFill(res.slackFill || null);
-      setPenaltyInfo(res.penaltyInfo || null);
-      setMlAnalysis(res.mlAnalysis || null);
-      setFontCalibration(res.fontCalibration || null);
-    } catch (err) {
-      if (seq !== evalSeqRef.current) return;
-      setDeclarations({});
-      setOriginalAiDeclarations({});
-      setEvaluations([]);
-      setOverallStatus('EVALUATION_UNAVAILABLE');
-      setSlackFill(null);
-      setPenaltyInfo(null);
-      setBackendError(err.message || 'Backend unavailable for demo preset evaluation.');
-    } finally {
-      if (seq === evalSeqRef.current) {
-        setIsEvaluating(false);
+      try {
+        const res = await evaluatePreset(preset.id);
+        if (seq !== evalSeqRef.current) return;
+        setActiveInspectionId(res.inspectionId || null);
+        setDeclarations(res.declarations || {});
+        setOriginalAiDeclarations(JSON.parse(JSON.stringify(res.declarations || {})));
+        setEvaluations(res.evaluations || []);
+        setOverallStatus(res.overallStatus || 'NEEDS_REVIEW');
+        setSlackFill(res.slackFill || null);
+        setPenaltyInfo(res.penaltyInfo || null);
+        setMlAnalysis(res.mlAnalysis || null);
+        setFontCalibration(res.fontCalibration || null);
+        if (res.negativeEvidence) setNegativeEvidence(res.negativeEvidence);
+        if (res.detectabilitySummary) setDetectabilitySummary(res.detectabilitySummary);
+      } catch (err) {
+        if (seq !== evalSeqRef.current) return;
+        setDeclarations({});
+        setOriginalAiDeclarations({});
+        setEvaluations([]);
+        setOverallStatus('EVALUATION_UNAVAILABLE');
+        setSlackFill(null);
+        setPenaltyInfo(null);
+        setBackendError(err.message || 'Backend unavailable for demo preset evaluation.');
+      } finally {
+        if (seq === evalSeqRef.current) {
+          setIsEvaluating(false);
+        }
       }
-    }
-  }, [revokeAllPreviewUrls]);
+    },
+    [revokeAllPreviewUrls, clearResearchTelemetry]
+  );
 
-  // Load initial demo preset on mount and pre-warm OCR container
   useEffect(() => {
     loadDemoPreset(PRESETS[0]);
     warmupOcrService();
   }, [loadDemoPreset]);
 
-  // Clear state cleanly when switching to Real Inspection mode
   const resetToCustomInspection = () => {
     evalSeqRef.current += 1;
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     revokeAllPreviewUrls();
+    clearResearchTelemetry();
     setActivePresetId('');
     setActiveInspectionId(null);
     setDataSource('IDLE');
@@ -280,7 +332,6 @@ export default function App() {
     setSelectedFieldKey(null);
   };
 
-  // Preset Selection handler
   const handleSelectPreset = (presetId) => {
     if (!presetId) {
       resetToCustomInspection();
@@ -288,6 +339,26 @@ export default function App() {
     }
     const preset = PRESETS.find((p) => p.id === presetId);
     if (preset) loadDemoPreset(preset);
+  };
+
+  const syncSingleOverrideWithSession = async (fieldKey, normalizedValue, reset = false) => {
+    if (!activeInspectionId || dataSource === 'DEMO_PRESET') return false;
+    try {
+      const res = await patchDeclarationOverride(activeInspectionId, fieldKey, {
+        normalizedValue,
+        reset,
+      });
+      if (res.evaluations) setEvaluations(res.evaluations);
+      if (res.overallStatus) setOverallStatus(res.overallStatus);
+      if (res.negativeEvidence) setNegativeEvidence(res.negativeEvidence);
+      if (res.measurementIntervals) setMeasurementIntervals(res.measurementIntervals);
+      if (res.captureRecommendations) setCaptureRecommendations(res.captureRecommendations);
+      if (res.sessionStatus) setSessionStatus(res.sessionStatus);
+      if (res.terminationReason !== undefined) setTerminationReason(res.terminationReason || '');
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   // Inspector modifies a declaration field (Human-in-the-loop)
@@ -309,11 +380,21 @@ export default function App() {
 
     setDeclarations(updated);
     if (dataSource === 'IDLE' || ocrError) setDataSource('MANUAL');
-    scheduleEvaluation(updated, packageShape, dimensions, false);
+
+    if (activeInspectionId && dataSource !== 'DEMO_PRESET') {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = setTimeout(async () => {
+        const synced = await syncSingleOverrideWithSession(fieldKey, updatedNormalizedValue, false);
+        if (!synced) {
+          runAuthoritativeEvaluation(updated, packageShape, dimensions);
+        }
+      }, 250);
+    } else {
+      scheduleEvaluation(updated, packageShape, dimensions, false);
+    }
   };
 
-  // Reset a field back to original OCR extraction (or clear if manually added)
-  const handleResetField = (fieldKey) => {
+  const handleResetField = async (fieldKey) => {
     const updated = { ...declarations };
     if (originalAiDeclarations[fieldKey]) {
       updated[fieldKey] = JSON.parse(JSON.stringify(originalAiDeclarations[fieldKey]));
@@ -321,10 +402,14 @@ export default function App() {
       delete updated[fieldKey];
     }
     setDeclarations(updated);
+
+    if (activeInspectionId && dataSource !== 'DEMO_PRESET' && !originalAiDeclarations[fieldKey]) {
+      const synced = await syncSingleOverrideWithSession(fieldKey, null, true);
+      if (synced) return;
+    }
     scheduleEvaluation(updated, packageShape, dimensions, true);
   };
 
-  // Dimensions Change handler with live authoritative re-evaluation
   const handleDimensionsChange = (newDims) => {
     setDimensions(newDims);
     const dimErr = validateDimensionsClient(packageShape, newDims);
@@ -334,7 +419,6 @@ export default function App() {
     }
   };
 
-  // Package Shape Change handler
   const handlePackageShapeChange = (newShape) => {
     setPackageShape(newShape);
     const updatedDims =
@@ -342,6 +426,12 @@ export default function App() {
         ? { height_cm: dimensions.height_cm || 15, circumference_cm: 20 }
         : newShape === 'RECTANGULAR' && !dimensions.width_cm
         ? { height_cm: dimensions.height_cm || 15, width_cm: 10, depth_cm: dimensions.depth_cm || 5 }
+        : newShape === 'OTHER'
+        ? {
+            ...(dimensions.pdpAreaSqCm ? { pdpAreaSqCm: dimensions.pdpAreaSqCm } : {}),
+            ...(dimensions.height_cm ? { height_cm: dimensions.height_cm } : {}),
+            ...(dimensions.width_cm ? { width_cm: dimensions.width_cm } : {}),
+          }
         : dimensions;
     setDimensions(updatedDims);
     const dimErr = validateDimensionsClient(newShape, updatedDims);
@@ -351,7 +441,7 @@ export default function App() {
     }
   };
 
-  // Apply OCR Inspection Result safely
+  // Apply OCR & 15-Step Inspection Result safely
   const applyOcrSuccessResult = (result, nextPreviewUrls = null) => {
     setActiveInspectionId(result.inspectionId || null);
     setDataSource(result.isMockOcr ? 'MOCK_OCR' : 'REAL_OCR');
@@ -366,10 +456,28 @@ export default function App() {
     setFontCalibration(result.fontCalibration || null);
     setMultiPanelSummary(result.multiPanelSummary || null);
     setUploadedImages(result.images || []);
+
+    // 15-step research state
+    setSessionStatus(result.sessionStatus || 'INSPECTION_IN_PROGRESS');
+    if (result.captureBudget != null) setCaptureBudget(result.captureBudget);
+    setCapturesUsed(result.capturesUsed ?? (result.images?.length || 0));
+    setPipelineStep(result.pipelineStep ?? 15);
+    setTerminationReason(result.terminationReason || '');
+    setUnresolvedDeclarations(result.unresolvedDeclarations || []);
+    setDetectabilitySummary(result.detectabilitySummary || null);
+    setMeasurementIntervals(result.measurementIntervals || []);
+    setNegativeEvidence(result.negativeEvidence || null);
+    setEvidenceCorrelationGroups(result.evidenceCorrelationGroups || []);
+    setCaptureRecommendations(result.captureRecommendations || []);
+    setLocalCalibrations(result.localCalibrations || []);
+    setProminenceAnalysis(result.prominenceAnalysis || null);
+
     if (Array.isArray(nextPreviewUrls) && nextPreviewUrls.length > 0) {
       setActivePanelIndex(nextPreviewUrls.length - 1);
     }
-    const nextSuggested = result.multiPanelSummary?.captureGuidance?.recommended_next_panel;
+    const nextSuggested =
+      result.captureRecommendations?.[0]?.targetPanel ||
+      result.multiPanelSummary?.captureGuidance?.recommended_next_panel;
     if (nextSuggested && selectedPanelType !== 'AUTO') {
       setSelectedPanelType(nextSuggested);
     }
@@ -379,7 +487,7 @@ export default function App() {
     setBackendError(null);
   };
 
-  // Custom User Image Upload Handler (supports single panel, multi-panel batch, & sequential session append)
+  // Custom User Image Upload / Live Camera Handler (Incremental POST /inspections/:id/captures)
   const handleImageSelected = async (filesOrFile, panelTypeOverride) => {
     if (isProcessing) return;
     const files = (Array.isArray(filesOrFile) ? filesOrFile : [filesOrFile]).filter(Boolean);
@@ -414,6 +522,7 @@ export default function App() {
       setActivePanelIndex(nextPreviewUrls.length - 1);
     } else {
       revokeAllPreviewUrls();
+      clearResearchTelemetry();
       previewUrlsRef.current = [...newUrls];
       nextPreviewUrls = [...newUrls];
       setPanelPreviewUrls(nextPreviewUrls);
@@ -446,7 +555,7 @@ export default function App() {
     setOcrError(null);
     setBackendError(null);
 
-    const buildFormData = (entries, reuseInspectionId = null) => {
+    const buildFormData = (entries, includeProductMeta = false, reopenIfCompleted = false) => {
       const fd = new FormData();
       if (entries.length === 1) {
         fd.append('image', entries[0].file);
@@ -455,26 +564,34 @@ export default function App() {
         entries.forEach((e) => fd.append('images', e.file));
         fd.append('panelTypes', JSON.stringify(entries.map((e) => e.panelType)));
       }
-      if (reuseInspectionId) {
-        fd.append('existingInspectionId', reuseInspectionId);
-      }
       fd.append('packageShape', packageShape);
       fd.append('dimensions', JSON.stringify(dimensions));
-      if (!reuseInspectionId && entries[0]?.file) {
+      fd.append('captureBudget', String(captureBudget));
+      if (reopenIfCompleted) {
+        fd.append('reopen', 'true');
+      }
+      if (includeProductMeta && entries[0]?.file) {
         fd.append('productName', entries[0].file.name.replace(/\.[^/.]+$/, '') || 'Uploaded Product Label');
       }
       return fd;
     };
 
     try {
-      let result = await processInspection(
-        buildFormData(newEntries, isAppendingLive ? activeInspectionId : null)
-      );
+      let result;
+      if (isAppendingLive) {
+        const reopenNeeded = sessionStatus === 'INSPECTION_COMPLETED';
+        result = await appendCaptureToInspection(
+          activeInspectionId,
+          buildFormData(newEntries, false, reopenNeeded)
+        );
+      } else {
+        result = await processInspection(buildFormData(newEntries, true, false));
+      }
 
-      // Self-heal if Render restarted/redeployed and dropped previous in-memory panels
+      // Self-heal if server restarted and dropped previous in-memory panels
       const expectedTotal = panelSessionFilesRef.current.length;
       if (isAppendingLive && previousEntries.length > 0 && (result.images?.length || 0) < expectedTotal) {
-        result = await processInspection(buildFormData(panelSessionFilesRef.current, null));
+        result = await processInspection(buildFormData(panelSessionFilesRef.current, true, false));
       }
 
       if (Array.isArray(result.images) && result.images.length === panelSessionFilesRef.current.length) {
@@ -487,22 +604,33 @@ export default function App() {
     } catch (err) {
       if (err.status === 404 && panelSessionFilesRef.current.length > 0) {
         try {
-          const recovered = await processInspection(buildFormData(panelSessionFilesRef.current, null));
+          const recovered = await processInspection(buildFormData(panelSessionFilesRef.current, true, false));
           applyOcrSuccessResult(recovered, nextPreviewUrls);
           return;
         } catch (retryErr) {
           err = retryErr;
         }
       }
-      if (err.code === 'OCR_FAILED' && err.data?.inspectionId) {
-        setActiveInspectionId(err.data.inspectionId);
-        setOverallStatus('OCR_FAILED');
+      if (err.code === 'OCR_FAILED') {
+        // Restore local file ref list on append failure so budget/files stay accurate
+        if (isAppendingLive) {
+          panelSessionFilesRef.current = previousEntries;
+        }
+        if (err.data?.inspectionId) {
+          setActiveInspectionId(err.data.inspectionId);
+        }
+        if (err.data?.capturesUsed != null) {
+          setCapturesUsed(err.data.capturesUsed);
+        }
+        if (!isAppendingLive) {
+          setOverallStatus('OCR_FAILED');
+        }
         setOcrError(err.message);
       } else if (err.code === 'NETWORK' || err.code === 'TIMEOUT' || err.code === 'CONFIG') {
         setOverallStatus('BACKEND_UNAVAILABLE');
         setBackendError(err.message);
       } else {
-        setOverallStatus('OCR_FAILED');
+        if (!isAppendingLive) setOverallStatus('OCR_FAILED');
         setOcrError(err.message || 'Image inspection failed.');
       }
     } finally {
@@ -510,7 +638,26 @@ export default function App() {
     }
   };
 
-  // Retry OCR on already-uploaded inspection without re-uploading (or rehydrate cleanly on 404)
+  const handleCompleteSession = async (forceComplete = false) => {
+    if (!activeInspectionId || isCompleting) return;
+    setIsCompleting(true);
+    setBackendError(null);
+    try {
+      const res = await completeInspectionSession(activeInspectionId, { forceComplete });
+      if (res.inspection) {
+        applyOcrSuccessResult(res.inspection);
+      } else {
+        if (res.sessionStatus) setSessionStatus(res.sessionStatus);
+        if (res.terminationReason) setTerminationReason(res.terminationReason);
+        if (res.unresolvedDeclarations) setUnresolvedDeclarations(res.unresolvedDeclarations);
+      }
+    } catch (err) {
+      setBackendError(err.message || 'Failed to finalize inspection session.');
+    } finally {
+      setIsCompleting(false);
+    }
+  };
+
   const handleRetryOcr = async () => {
     if (!activeInspectionId || isProcessing) return;
     setIsProcessing(true);
@@ -535,6 +682,7 @@ export default function App() {
           }
           fd.append('packageShape', packageShape);
           fd.append('dimensions', JSON.stringify(dimensions));
+          fd.append('captureBudget', String(captureBudget));
           fd.append('productName', productName || 'Uploaded Product Label');
           const recovered = await processInspection(fd);
           applyOcrSuccessResult(recovered);
@@ -550,14 +698,12 @@ export default function App() {
     }
   };
 
-  // Canvas block click handler
   const handleSelectBlock = (block) => {
     setSelectedBlockId(block.id);
     if (block.fieldKey) {
       setSelectedFieldKey(block.fieldKey);
       return;
     }
-    // Match against extracted declaration rawText when fieldKey is omitted (e.g. real OCR)
     const matchedKey = Object.keys(declarations).find(
       (k) => declarations[k]?.rawText && declarations[k].rawText.includes(block.text)
     );
@@ -574,7 +720,6 @@ export default function App() {
     overallStatus !== 'EVALUATION_UNAVAILABLE' &&
     overallStatus !== 'BACKEND_UNAVAILABLE';
 
-  // Official PDF Memo Exporter
   const handleExportPdf = async () => {
     if (!canExportPdf || isExportingPdf) return;
     try {
@@ -594,6 +739,15 @@ export default function App() {
         isDemoMode: dataSource === 'DEMO_PRESET',
         isMockOcr: dataSource === 'MOCK_OCR',
         dataSource,
+        sessionStatus,
+        terminationReason: terminationReason || null,
+        captureBudget,
+        capturesUsed,
+        detectabilitySummary,
+        negativeEvidence,
+        measurementIntervals: measurementIntervals.length > 0 ? measurementIntervals : null,
+        prominenceAnalysis,
+        captureRecommendations: captureRecommendations.length > 0 ? captureRecommendations : null,
       });
 
       const url = window.URL.createObjectURL(blob);
@@ -629,6 +783,11 @@ export default function App() {
     }
   };
 
+  const handleOpenCameraForPanel = (panelType) => {
+    setSelectedPanelType(panelType);
+    setIsCameraOpen(true);
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans antialiased text-slate-900">
       <Navbar
@@ -643,13 +802,33 @@ export default function App() {
         isExportingPdf={isExportingPdf}
         canExportPdf={canExportPdf}
         onOpenMlModal={() => setIsMlModalOpen(true)}
+        onOpenResearchBenchmarks={() => setIsResearchBenchmarkOpen(true)}
+        onOpenAnnotator={() => setIsAnnotatorOpen(true)}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col gap-4 sm:gap-5">
         <QualityBanner quality={quality} isDemoMode={dataSource === 'DEMO_PRESET'} />
 
+        <InspectionSessionHud
+          inspectionId={activeInspectionId}
+          sessionStatus={sessionStatus}
+          captureBudget={captureBudget}
+          capturesUsed={capturesUsed}
+          pipelineStep={pipelineStep}
+          terminationReason={terminationReason}
+          unresolvedDeclarations={unresolvedDeclarations}
+          captureRecommendations={captureRecommendations}
+          dataSource={dataSource}
+          isProcessing={isProcessing}
+          isCompleting={isCompleting}
+          onCaptureRecommendedUpload={(pt) => handleRequestCapturePanel(pt, true)}
+          onCaptureRecommendedCamera={handleOpenCameraForPanel}
+          onCompleteSession={handleCompleteSession}
+          onBudgetChange={setCaptureBudget}
+        />
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 flex-1 items-start">
-          {/* Left Column: Image & Canvas */}
+          {/* Left Column: Image, Coverage, Canvas & Detectability Heatmap */}
           <div className="lg:col-span-6 flex flex-col gap-4 min-w-0">
             <ImageUploader
               onImageSelected={handleImageSelected}
@@ -662,7 +841,11 @@ export default function App() {
               selectedPanelType={selectedPanelType}
               onPanelTypeChange={setSelectedPanelType}
               capturedPanels={multiPanelSummary?.coveredPanels || []}
-              recommendedPanel={multiPanelSummary?.captureGuidance?.recommended_next_panel || null}
+              recommendedPanel={
+                captureRecommendations?.[0]?.targetPanel ||
+                multiPanelSummary?.captureGuidance?.recommended_next_panel ||
+                null
+              }
               hasActiveSession={Boolean(activeInspectionId && dataSource !== 'DEMO_PRESET')}
               onResetSession={resetToCustomInspection}
               onOpenCamera={() => setIsCameraOpen(true)}
@@ -673,13 +856,11 @@ export default function App() {
               <MultiPanelCoverageCard
                 multiPanelSummary={multiPanelSummary}
                 uploadedImages={uploadedImages}
+                evidenceCorrelationGroups={evidenceCorrelationGroups}
                 activePanelIndex={activePanelIndex}
                 onSelectPanelIndex={setActivePanelIndex}
                 onRequestCapturePanel={handleRequestCapturePanel}
-                onOpenCameraForPanel={(pt) => {
-                  setSelectedPanelType(pt);
-                  setIsCameraOpen(true);
-                }}
+                onOpenCameraForPanel={handleOpenCameraForPanel}
                 isProcessing={isProcessing}
               />
             )}
@@ -694,9 +875,16 @@ export default function App() {
               isProcessing={isProcessing}
               ocrError={ocrError}
             />
+
+            {detectabilitySummary && (
+              <DetectabilityHeatmapCard
+                detectabilitySummary={detectabilitySummary}
+                negativeEvidence={negativeEvidence}
+              />
+            )}
           </div>
 
-          {/* Right Column: HITL Editor, Slack-Fill & Compliance Scorecard */}
+          {/* Right Column: HITL Editor, Uncertainty, Prominence & Compliance Scorecard */}
           <div className="lg:col-span-6 flex flex-col gap-4 min-w-0">
             <HITLDeclarationEditor
               declarations={declarations}
@@ -709,17 +897,29 @@ export default function App() {
 
             {slackFill && <SlackFillCard slackFill={slackFill} />}
 
-            {fontCalibration && (
+            {(fontCalibration || measurementIntervals.length > 0) && (
               <FontCalibrationCard
                 fontCalibration={fontCalibration}
+                measurementIntervals={measurementIntervals}
                 rule7Evaluation={evaluations.find((e) => e.ruleCode === 'RULE_7_FONT_SIZE') || null}
               />
             )}
 
+            {measurementIntervals.length > 0 && (
+              <MeasurementUncertaintyCard
+                measurementIntervals={measurementIntervals}
+                localCalibrations={localCalibrations}
+              />
+            )}
+
+            {prominenceAnalysis && <ProminenceRiskCard prominenceAnalysis={prominenceAnalysis} />}
+
             {mlAnalysis && (
               <MLInsightsCard
                 mlAnalysis={mlAnalysis}
+                prominenceAnalysis={prominenceAnalysis}
                 onOpenBenchmarks={() => setIsMlModalOpen(true)}
+                onOpenResearchBenchmarks={() => setIsResearchBenchmarkOpen(true)}
               />
             )}
 
@@ -743,6 +943,8 @@ export default function App() {
               canExportPdf={canExportPdf}
               penaltyInfo={penaltyInfo}
               onOpenPenaltyModal={() => setIsPenaltyModalOpen(true)}
+              negativeEvidence={negativeEvidence}
+              measurementIntervals={measurementIntervals}
             />
           </div>
         </div>
@@ -759,6 +961,16 @@ export default function App() {
       <MLBenchmarkModal
         isOpen={isMlModalOpen}
         onClose={() => setIsMlModalOpen(false)}
+      />
+
+      <ResearchBenchmarkModal
+        isOpen={isResearchBenchmarkOpen}
+        onClose={() => setIsResearchBenchmarkOpen(false)}
+      />
+
+      <GroundTruthAnnotatorModal
+        isOpen={isAnnotatorOpen}
+        onClose={() => setIsAnnotatorOpen(false)}
       />
 
       <PoseCameraModal

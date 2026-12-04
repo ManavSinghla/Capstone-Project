@@ -1,47 +1,84 @@
 """
-ocr_router.py - OCR processing endpoint
+ocr_router.py - OCR processing, multi-view reconciliation & geometric calibration endpoints
 
 POST /api/v1/ocr/process-image
-  Accepts: multipart/form-data with image file + panel_type
-  Returns: OcrResponse JSON
+  Accepts: multipart/form-data with image file + panel_type + optional package dimensions
+  Returns: OcrResponse JSON (including perceptual_hash, region_telemetry, local_calibration,
+           and illumination_prominence)
 
-The concrete OCR engine is injected at startup via app state:
-  - Production: PaddleOCREngine
-  - Explicit mock mode / tests: MockOCREngine (marked is_mock=True)
+POST /api/v1/ocr/reconcile-views
+  Accepts: ReconcileViewsRequest JSON
+  Returns: registration, coverage, capture_guidance, registration_transforms,
+           correlation_groups, multi_view_prominence
+
+POST /api/v1/ocr/calibrate-and-rectify
+  Accepts: multipart/form-data with image file + package_shape + optional dimensions
+  Returns: local_calibration, font_calibration, region_telemetry, rectification metadata,
+           and optional base64 preview of rectified surface
 """
 
+import base64
 import logging
 import time
 from typing import Optional
+
 import cv2
 import numpy as np
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
-from app.schemas.ocr_schemas import (
-    OcrResponse,
-    ImageMetadata,
-    PanelType,
-    MlAnalysisSummary,
-    FontCalibrationSummary,
-    SurfaceMapSummary,
-    NormalizedSurfaceCoords,
-    ReconcileViewsRequest,
-)
-from app.preprocessing.quality_checker import assess_quality
-from app.preprocessing.image_cleaner import preprocess_color_ocr, resize_if_needed
-from app.preprocessing.font_calibrator import calibrate_and_measure_fonts
-from app.vision import (
-    map_package_surface,
-    register_package_views,
-    estimate_surface_coverage,
-    generate_capture_guidance,
-    classify_package_panel,
-)
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
 from app.ml.inference import analyze_text_blocks, get_evaluation_report
+from app.preprocessing.font_calibrator import calibrate_and_measure_fonts
+from app.preprocessing.image_cleaner import preprocess_color_ocr, resize_if_needed
+from app.preprocessing.local_calibrator import (
+    calibrate_local_geometry,
+    rectify_surface_if_applicable,
+    to_local_calibration_summary_dict,
+)
+from app.preprocessing.prominence_analyzer import analyze_illumination_prominence
+from app.preprocessing.quality_checker import assess_quality, compute_region_telemetry
+from app.schemas.ocr_schemas import (
+    FontCalibrationSummary,
+    IlluminationProminenceSummary,
+    ImageMetadata,
+    LocalCalibrationSummary,
+    MlAnalysisSummary,
+    NormalizedSurfaceCoords,
+    OcrResponse,
+    PanelType,
+    ReconcileViewsRequest,
+    RegionTelemetry,
+    SurfaceMapSummary,
+)
+from app.vision import (
+    classify_package_panel,
+    estimate_surface_coverage,
+    generate_capture_guidance,
+    map_package_surface,
+    register_package_views,
+)
 
 router = APIRouter()
 logger = logging.getLogger("ocr_service")
+
+
+def _decode_uploaded_image(contents: bytes) -> np.ndarray:
+    if len(contents) == 0:
+        raise HTTPException(status_code=422, detail="Uploaded image file is empty.")
+    if len(contents) > settings.max_image_size_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image exceeds maximum allowed size of {settings.MAX_IMAGE_SIZE_MB}MB.",
+        )
+    arr = np.frombuffer(contents, dtype=np.uint8)
+    image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+    if image is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Could not decode image. Ensure the file is a valid JPEG, PNG, WEBP, or TIFF.",
+        )
+    return image
 
 
 @router.get("/model-metrics")
@@ -77,31 +114,14 @@ async def process_image(
 
     start_ms = int(time.time() * 1000)
 
-    # Validate file size
     contents = await file.read()
-    if len(contents) == 0:
-        raise HTTPException(status_code=422, detail="Uploaded image file is empty.")
-    if len(contents) > settings.max_image_size_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Image exceeds maximum allowed size of {settings.MAX_IMAGE_SIZE_MB}MB.",
-        )
-
-    # Decode image from bytes
-    arr = np.frombuffer(contents, dtype=np.uint8)
-    image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-    if image is None:
-        raise HTTPException(
-            status_code=422,
-            detail="Could not decode image. Ensure the file is a valid JPEG, PNG, WEBP, or TIFF.",
-        )
-
+    image = _decode_uploaded_image(contents)
     h, w, c = image.shape
 
     # Downscale ultra-high-res images to max 1280px (preserves fine packaging print while guarding 512MB RAM)
     scaled_image, scale = resize_if_needed(image, max_dim=1280)
 
-    # Quality assessment on scaled image
+    # Quality assessment & 64-bit dHash on scaled image
     quality = assess_quality(scaled_image)
 
     # Color-preserving LAB-CLAHE + sharpening preprocessing
@@ -164,19 +184,30 @@ async def process_image(
     # Remap bounding box coordinates back to original unscaled image dimensions
     _rescale_blocks(text_blocks, scale)
 
-    # Run trained ML declaration classifier & dark-pattern prominence scorer
+    # Run local geometric calibration (ArUco homography, planar quad homography, cylindrical, or uncalibrated)
+    local_cal = calibrate_local_geometry(
+        scaled_image,
+        scale_factor=scale,
+        package_height_cm=package_height_cm,
+        package_width_cm=package_width_cm,
+        package_shape=package_shape,
+        reference_marker_mm=reference_marker_mm,
+    )
+
+    # Run trained ML declaration classifier & advisory prominence scorer
     enrichments, ml_summary = analyze_text_blocks(
         text_blocks=text_blocks,
         image_width=w,
         image_height=h,
         blur_score=quality["blur_score"],
         glare_percentage=quality.get("glare_percentage") or 0.0,
+        local_calibration=local_cal,
     )
     enriched_blocks = [
         b.model_copy(update=enrich) for b, enrich in zip(text_blocks, enrichments)
     ]
 
-    # Calibrate physical scale (ArUco marker or package contour) & measure glyph height in mm
+    # Calibrate physical scale & measure glyph height in mm using local scale grid
     font_updates, font_summary = calibrate_and_measure_fonts(
         scaled_image=scaled_image,
         scale_factor=scale,
@@ -185,16 +216,30 @@ async def process_image(
         package_width_cm=package_width_cm,
         package_shape=package_shape,
         reference_marker_mm=reference_marker_mm,
+        local_calibration=local_cal,
     )
     enriched_blocks = [
         b.model_copy(update=upd) for b, upd in zip(enriched_blocks, font_updates)
     ]
 
+    # Lighting-invariant visual prominence & 6 separated risk indicators (advisoryOnly)
+    illum_prominence = analyze_illumination_prominence(
+        scaled_image=scaled_image,
+        scale_factor=scale,
+        text_blocks=enriched_blocks,
+        local_calibration=local_cal,
+        blur_score=quality["blur_score"],
+    )
+
     # Map package surface geometry, curvature, ORB fingerprint & normalized (u, v) coordinates
     contour_hint = (
-        font_summary.get("reference_bbox_px")
-        if font_summary.get("calibration_method") == "PACKAGE_CONTOUR"
-        else None
+        local_cal.get("reference_bbox_px")
+        if local_cal.get("method") in ("PACKAGE_CONTOUR", "PLANAR_HOMOGRAPHY", "CYLINDRICAL_RECTIFICATION")
+        else (
+            font_summary.get("reference_bbox_px")
+            if font_summary.get("calibration_method") == "PACKAGE_CONTOUR"
+            else None
+        )
     )
     surface_updates, surface_summary = map_package_surface(
         scaled_image=scaled_image,
@@ -217,6 +262,14 @@ async def process_image(
     surface_summary["detected_panel_type"] = panel_classification["detected_panel_type"]
     surface_summary["panel_detection_confidence"] = panel_classification["panel_detection_confidence"]
     surface_summary["panel_detection_reasons"] = panel_classification["panel_detection_reasons"]
+
+    # 4x4 spatial region telemetry aligned with mapped package surface
+    region_telemetry = compute_region_telemetry(
+        scaled_image,
+        scale_factor=scale,
+        surface_summary=surface_summary,
+        local_calibration=local_cal,
+    )
 
     enriched_blocks = [
         b.model_copy(update={
@@ -252,14 +305,18 @@ async def process_image(
         surface_map=SurfaceMapSummary(**surface_summary),
         detected_panel_type=panel_classification["detected_panel_type"],
         panel_detection_confidence=panel_classification["panel_detection_confidence"],
+        perceptual_hash=quality["perceptual_hash"],
+        region_telemetry=[RegionTelemetry(**rt) for rt in region_telemetry],
+        local_calibration=LocalCalibrationSummary(**to_local_calibration_summary_dict(local_cal)),
+        illumination_prominence=IlluminationProminenceSummary(**illum_prominence),
     )
 
 
 @router.post("/reconcile-views")
 def reconcile_views(payload: ReconcileViewsRequest):
     """
-    Perform cross-view ORB+RANSAC geometric registration, surface coverage estimation,
-    and uncertainty-driven next-capture guidance across multiple uploaded panel views.
+    Perform cross-view ORB+RANSAC geometric registration, correlation group clustering,
+    surface coverage estimation, multi-view lighting comparison, and adaptive capture guidance.
     """
     registration = register_package_views(payload.views)
     coverage = estimate_surface_coverage(
@@ -279,4 +336,92 @@ def reconcile_views(payload: ReconcileViewsRequest):
         "registration": registration,
         "coverage": coverage,
         "capture_guidance": guidance,
+        "registration_transforms": registration.get("registration_transforms", []),
+        "correlation_groups": registration.get("correlation_groups", []),
+        "multi_view_prominence": registration.get("multi_view_prominence"),
+    }
+
+
+@router.post("/calibrate-and-rectify")
+async def calibrate_and_rectify(
+    file: UploadFile = File(...),
+    package_shape: str = Form("RECTANGULAR"),
+    package_height_cm: Optional[float] = Form(None),
+    package_width_cm: Optional[float] = Form(None),
+    reference_marker_mm: float = Form(20.0),
+    panel_type: PanelType = Form(PanelType.PDP),
+    include_preview: bool = Form(False),
+):
+    """
+    Run local geometric calibration (ArUco / planar homography / cylindrical unwarping /
+    explicit uncalibrated fallback), compute 4x4 region telemetry, and optionally return
+    a base64-encoded JPEG preview of the rectified surface.
+    """
+    contents = await file.read()
+    image = _decode_uploaded_image(contents)
+    scaled_image, scale = resize_if_needed(image, max_dim=1280)
+
+    local_cal = calibrate_local_geometry(
+        scaled_image,
+        scale_factor=scale,
+        package_height_cm=package_height_cm,
+        package_width_cm=package_width_cm,
+        package_shape=package_shape,
+        reference_marker_mm=reference_marker_mm,
+    )
+    rectified_img, rect_applied = rectify_surface_if_applicable(
+        scaled_image, local_cal, scale_factor=scale
+    )
+
+    _, font_summary = calibrate_and_measure_fonts(
+        scaled_image=scaled_image,
+        scale_factor=scale,
+        text_blocks=[],
+        package_height_cm=package_height_cm,
+        package_width_cm=package_width_cm,
+        package_shape=package_shape,
+        reference_marker_mm=reference_marker_mm,
+        local_calibration=local_cal,
+    )
+
+    contour_hint = (
+        local_cal.get("reference_bbox_px")
+        if local_cal.get("method") in ("PACKAGE_CONTOUR", "PLANAR_HOMOGRAPHY", "CYLINDRICAL_RECTIFICATION")
+        else None
+    )
+    _, surface_summary = map_package_surface(
+        scaled_image=scaled_image,
+        scale_factor=scale,
+        text_blocks=[],
+        declared_panel_type=panel_type.value,
+        package_shape=package_shape,
+        contour_bbox_orig=contour_hint,
+    )
+    region_telemetry = compute_region_telemetry(
+        scaled_image,
+        scale_factor=scale,
+        surface_summary=surface_summary,
+        local_calibration=local_cal,
+    )
+
+    preview_b64: Optional[str] = None
+    rect_dims: Optional[dict[str, int]] = None
+    if rect_applied:
+        rect_dims = {
+            "width": int(rectified_img.shape[1]),
+            "height": int(rectified_img.shape[0]),
+        }
+        if include_preview:
+            ok, buf = cv2.imencode(".jpg", rectified_img)
+            if ok:
+                preview_b64 = base64.b64encode(buf.tobytes()).decode("ascii")
+
+    return {
+        "success": True,
+        "local_calibration": to_local_calibration_summary_dict(local_cal),
+        "font_calibration": font_summary,
+        "region_telemetry": region_telemetry,
+        "rectified_image_dimensions": rect_dims,
+        "rectification_applied": rect_applied,
+        "rectified_preview_b64": preview_b64,
     }

@@ -35,6 +35,7 @@ def estimate_surface_coverage(
             "registration_confidence": 0.0,
             "effective_coverage": 0.0,
             "is_curved_or_skewed": False,
+            "calibration_valid": False,
         }
 
     for v in views:
@@ -44,9 +45,17 @@ def estimate_surface_coverage(
             pt = "PDP"
 
         qual = v.get("quality") or {}
-        blur_score = float(qual.get("blur_score") or 120.0)
-        glare_pct = float(qual.get("glare_percentage") or 0.0)
-        is_blurry = bool(qual.get("is_blurry", False))
+        blur_score = float(
+            qual.get("blur_score")
+            if qual.get("blur_score") is not None
+            else (v.get("blur_score") if v.get("blur_score") is not None else 120.0)
+        )
+        glare_pct = float(
+            qual.get("glare_percentage")
+            if qual.get("glare_percentage") is not None
+            else (v.get("glare_percentage") if v.get("glare_percentage") is not None else 0.0)
+        )
+        is_blurry = bool(qual.get("is_blurry", blur_score < 100.0))
         blur_factor = max(0.25, min(1.0, blur_score / 120.0)) * (0.6 if is_blurry else 1.0)
         glare_factor = max(0.30, 1.0 - (glare_pct / 80.0))
         q_score = round(blur_factor * glare_factor, 3)
@@ -54,6 +63,8 @@ def estimate_surface_coverage(
         reg_conf = float(view_confs.get(vid, 0.75))
         smap = v.get("surface_map") or {}
         is_curved = bool(smap.get("is_curved_surface", False)) or float(smap.get("perspective_skew_deg") or 0.0) >= 8.0
+        local_cal = v.get("local_calibration") or {}
+        cal_valid = bool(local_cal.get("is_calibrated") and local_cal.get("is_valid"))
 
         rec = panel_records[pt]
         rec["captured_image_ids"].append(vid)
@@ -65,6 +76,7 @@ def estimate_surface_coverage(
         rec["registration_confidence"] = max(rec["registration_confidence"], reg_conf)
         rec["effective_coverage"] = round(max(rec["effective_coverage"], q_score * reg_conf), 3)
         rec["is_curved_or_skewed"] = rec["is_curved_or_skewed"] or is_curved
+        rec["calibration_valid"] = rec["calibration_valid"] or cal_valid
 
     covered_panels = [pt for pt, r in panel_records.items() if r["status"] == "CAPTURED"]
     missing_required = [pt for pt in REQUIRED_PANELS if panel_records[pt]["status"] != "CAPTURED"]

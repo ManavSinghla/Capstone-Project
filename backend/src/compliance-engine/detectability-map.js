@@ -571,7 +571,7 @@ export function computeAllDetectabilityMaps({
 
   for (const fieldType of fields) {
     const applicablePanels = DEFAULT_APPLICABLE_PANELS[fieldType] || ['PDP', 'BACK'];
-    const panelsToEval = [...new Set([...applicablePanels, ...capturedPanels])];
+    const panelsToEval = [...new Set(['PDP', 'BACK', ...applicablePanels, ...capturedPanels])];
     const panelMaps = {};
 
     for (const pt of activePanels) {

@@ -156,3 +156,56 @@ export async function reconcileViewsWithOcrService(payload) {
     return null;
   }
 }
+
+/**
+ * Calls the OCR service /calibrate-and-rectify endpoint to obtain local geometric
+ * calibration, 4x4 region telemetry, and rectification metadata without running full OCR.
+ *
+ * Gracefully returns null if unreachable or errored.
+ *
+ * @param {string} filePath
+ * @param {Object} [options]
+ * @returns {Promise<Object|null>}
+ */
+export async function calibrateAndRectifyWithOcrService(filePath, options = {}) {
+  if (!filePath || !fs.existsSync(filePath)) {
+    return null;
+  }
+
+  const baseUrl = String(env.OCR_SERVICE_URL || 'http://localhost:8000/api/v1/ocr/process-image');
+  const calUrl = baseUrl.replace(/\/api\/v1\/ocr\/process-image\/?$/, '/api/v1/ocr/calibrate-and-rectify');
+
+  try {
+    const fileBytes = await fs.promises.readFile(filePath);
+    const formData = new FormData();
+    formData.append('file', new Blob([fileBytes]), path.basename(filePath));
+    formData.append('package_shape', String(options.packageShape || 'RECTANGULAR'));
+    formData.append('panel_type', String(options.panelType || 'PDP'));
+    if (options.height_cm) {
+      formData.append('package_height_cm', String(options.height_cm));
+    }
+    if (options.width_cm) {
+      formData.append('package_width_cm', String(options.width_cm));
+    }
+    if (options.referenceMarkerMm) {
+      formData.append('reference_marker_mm', String(options.referenceMarkerMm));
+    }
+    if (options.includePreview) {
+      formData.append('include_preview', 'true');
+    }
+
+    const response = await fetch(calUrl, {
+      method: 'POST',
+      body: formData,
+      signal: AbortSignal.timeout(15000),
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    return await response.json();
+  } catch {
+    return null;
+  }
+}

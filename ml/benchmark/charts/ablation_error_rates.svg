@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="440" viewBox="0 0 980 440">
+<rect width="100%" height="100%" fill="#FFFFFF"/>
+<text x="76" y="30" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="700" fill="#0F172A">Safety Error Rates Across Ablation Configurations (Lower is Better)</text>
+<text x="76" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#475569">Scope: SYNTHETIC (n=30) | OCR Mode: SYNTHETIC_OPTICAL_MODEL | Authentic Node Compliance Engine</text>
+<rect x="740" y="22" width="12" height="12" rx="2" fill="#D97706"/>
+<text x="757" y="32" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">False Missing Decl. Rate</text>
+<rect x="539" y="22" width="12" height="12" rx="2" fill="#DC2626"/>
+<text x="556" y="32" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#1E293B">False Non-Compliance Rate</text>
+<line x1="76" y1="352.0" x2="944" y2="352.0" stroke="#E2E8F0" stroke-width="1"/>
+<text x="66" y="356.0" font-family="Segoe UI, Arial, sans-serif" font-size="11" text-anchor="end" fill="#475569">0%</text>
+<line x1="76" y1="297.2" x2="944" y2="297.2" stroke="#E2E8F0" stroke-width="1"/>
+<text x="66" y="301.2" font-family="Segoe UI, Arial, sans-serif" font-size="11" text-anchor="end" fill="#475569">20%</text>
+<line x1="76" y1="242.4" x2="944" y2="242.4" stroke="#E2E8F0" stroke-width="1"/>
+<text x="66" y="246.4" font-family="Segoe UI, Arial, sans-serif" font-size="11" text-anchor="end" fill="#475569">40%</text>
+<line x1="76" y1="187.6" x2="944" y2="187.6" stroke="#E2E8F0" stroke-width="1"/>
+<text x="66" y="191.6" font-family="Segoe UI, Arial, sans-serif" font-size="11" text-anchor="end" fill="#475569">60%</text>
+<line x1="76" y1="132.8" x2="944" y2="132.8" stroke="#E2E8F0" stroke-width="1"/>
+<text x="66" y="136.8" font-family="Segoe UI, Arial, sans-serif" font-size="11" text-anchor="end" fill="#475569">80%</text>
+<line x1="76" y1="78.0" x2="944" y2="78.0" stroke="#E2E8F0" stroke-width="1"/>
+<text x="66" y="82.0" font-family="Segoe UI, Arial, sans-serif" font-size="11" text-anchor="end" fill="#475569">100%</text>
+<line x1="76" y1="78" x2="76" y2="352" stroke="#64748B" stroke-width="1.5"/>
+<line x1="76" y1="352" x2="944" y2="352" stroke="#64748B" stroke-width="1.5"/>
+<rect x="96.2" y="196.7" width="32.0" height="155.3" rx="3" fill="#DC2626"/>
+<text x="112.2" y="191.7" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">57%</text>
+<rect x="132.2" y="205.9" width="32.0" height="146.1" rx="3" fill="#D97706"/>
+<text x="148.2" y="200.9" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">53%</text>
+<text x="130.2" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">Baseline</text>
+<rect x="204.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#DC2626"/>
+<text x="220.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<rect x="240.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#D97706"/>
+<text x="256.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<text x="238.8" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">No Detect.</text>
+<rect x="313.2" y="224.1" width="32.0" height="127.9" rx="3" fill="#DC2626"/>
+<text x="329.2" y="219.1" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">47%</text>
+<rect x="349.2" y="224.1" width="32.0" height="127.9" rx="3" fill="#D97706"/>
+<text x="365.2" y="219.1" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">47%</text>
+<text x="347.2" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">No NegEvid</text>
+<rect x="421.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#DC2626"/>
+<text x="437.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<rect x="457.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#D97706"/>
+<text x="473.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<text x="455.8" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">No Adapt.</text>
+<rect x="530.2" y="352.0" width="32.0" height="0.0" rx="3" fill="#DC2626"/>
+<text x="546.2" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<rect x="566.2" y="352.0" width="32.0" height="0.0" rx="3" fill="#D97706"/>
+<text x="582.2" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<text x="564.2" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">No LocCal</text>
+<rect x="638.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#DC2626"/>
+<text x="654.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<rect x="674.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#D97706"/>
+<text x="690.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<text x="672.8" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">No Uncert.</text>
+<rect x="747.2" y="352.0" width="32.0" height="0.0" rx="3" fill="#DC2626"/>
+<text x="763.2" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<rect x="783.2" y="352.0" width="32.0" height="0.0" rx="3" fill="#D97706"/>
+<text x="799.2" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<text x="781.2" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">No CorrFus</text>
+<rect x="855.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#DC2626"/>
+<text x="871.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<rect x="891.8" y="352.0" width="32.0" height="0.0" rx="3" fill="#D97706"/>
+<text x="907.8" y="347.0" font-family="Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" text-anchor="middle" fill="#0F172A">0%</text>
+<text x="889.8" y="374" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" fill="#1E293B">Full System</text>
+</svg>

@@ -8,7 +8,10 @@
  *  - Local development falls back to '/api/v1', proxied by Vite to localhost:5001.
  */
 
-const rawEnvUrl = import.meta.env.VITE_API_URL ? String(import.meta.env.VITE_API_URL).trim() : '';
+const rawEnvUrl =
+  typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL
+    ? String(import.meta.env.VITE_API_URL).trim()
+    : '';
 
 function resolveApiBaseUrl() {
   if (rawEnvUrl) {
@@ -21,11 +24,101 @@ function resolveApiBaseUrl() {
     }
     return `${trimmed}/api/v1`;
   }
-  // Fall back to '/api/v1', which is proxied by Vite in dev and by vercel.json in production.
   return '/api/v1';
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
+
+export const INSPECTOR_AUTH_STORAGE_KEYS = Object.freeze({
+  inspectorId: 'lm_inspector_id',
+  ownerToken: 'lm_owner_token',
+  bearerToken: 'lm_bearer_token',
+});
+
+let memoryAuthConfig = {
+  inspectorId: '',
+  ownerToken: '',
+  bearerToken: '',
+};
+
+function resolveStorage(explicitStorage) {
+  if (explicitStorage) return explicitStorage;
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      return globalThis.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function getInspectorAuthConfig(explicitStorage = null) {
+  const storage = resolveStorage(explicitStorage);
+  if (storage && typeof storage.getItem === 'function') {
+    const inspectorId = String(storage.getItem(INSPECTOR_AUTH_STORAGE_KEYS.inspectorId) || '').trim();
+    const ownerToken = String(storage.getItem(INSPECTOR_AUTH_STORAGE_KEYS.ownerToken) || '').trim();
+    const bearerToken = String(storage.getItem(INSPECTOR_AUTH_STORAGE_KEYS.bearerToken) || '').trim();
+    if (inspectorId || ownerToken || bearerToken) {
+      return { inspectorId, ownerToken, bearerToken };
+    }
+  }
+  return { ...memoryAuthConfig };
+}
+
+export function setInspectorAuthConfig(config = {}, explicitStorage = null) {
+  const next = {
+    inspectorId: String(config.inspectorId || '').trim(),
+    ownerToken: String(config.ownerToken || '').trim(),
+    bearerToken: String(config.bearerToken || '').trim(),
+  };
+  memoryAuthConfig = next;
+  const storage = resolveStorage(explicitStorage);
+  if (storage && typeof storage.setItem === 'function' && typeof storage.removeItem === 'function') {
+    for (const [field, key] of Object.entries(INSPECTOR_AUTH_STORAGE_KEYS)) {
+      if (next[field]) storage.setItem(key, next[field]);
+      else storage.removeItem(key);
+    }
+  }
+  return next;
+}
+
+export function clearInspectorAuthConfig(explicitStorage = null) {
+  return setInspectorAuthConfig({ inspectorId: '', ownerToken: '', bearerToken: '' }, explicitStorage);
+}
+
+/**
+ * Builds optional inspector authentication & owner-isolation headers
+ * (`Authorization: Bearer ...`, `x-owner-token`, `x-inspector-id`).
+ */
+export function buildInspectorAuthHeaders(configOrStorage = null) {
+  const isConfigObj =
+    configOrStorage &&
+    typeof configOrStorage === 'object' &&
+    ('inspectorId' in configOrStorage || 'ownerToken' in configOrStorage || 'bearerToken' in configOrStorage);
+
+  const cfg = isConfigObj
+    ? {
+        inspectorId: String(configOrStorage.inspectorId || '').trim(),
+        ownerToken: String(configOrStorage.ownerToken || '').trim(),
+        bearerToken: String(configOrStorage.bearerToken || '').trim(),
+      }
+    : getInspectorAuthConfig(configOrStorage);
+
+  const headers = {};
+  if (cfg.bearerToken) {
+    headers.Authorization = /^Bearer\s+/i.test(cfg.bearerToken)
+      ? cfg.bearerToken
+      : `Bearer ${cfg.bearerToken}`;
+  }
+  if (cfg.ownerToken) {
+    headers['x-owner-token'] = cfg.ownerToken;
+  }
+  if (cfg.inspectorId) {
+    headers['x-inspector-id'] = cfg.inspectorId;
+  }
+  return headers;
+}
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = 'UNKNOWN', data = null } = {}) {
@@ -63,7 +156,7 @@ async function parseJsonSafely(res) {
 }
 
 function mapHttpErrorMessage(status, parsedBody) {
-  let serverMsg = parsedBody?.error || parsedBody?.message || parsedBody?.detail;
+  const serverMsg = parsedBody?.error || parsedBody?.message || parsedBody?.detail;
   if (serverMsg) {
     if (typeof serverMsg === 'string' && (/<!doctype/i.test(serverMsg) || serverMsg.includes('<html') || serverMsg.includes('<style'))) {
       return 'OCR microservice is currently starting up or temporarily busy on Render free tier. Please wait 15-30 seconds and try again.';
@@ -72,7 +165,10 @@ function mapHttpErrorMessage(status, parsedBody) {
   }
 
   if (status === 400) return 'Invalid request parameters. Please check your inputs.';
+  if (status === 401) return 'Authentication failed: invalid or expired inspector token (401).';
+  if (status === 403) return 'Access denied: this inspection or benchmark belongs to another inspector (403).';
   if (status === 404) return 'Requested backend API endpoint or inspection record was not found (404).';
+  if (status === 409) return 'Inspection session is already completed. Reopen the session to add further captures (409).';
   if (status === 413) return 'Uploaded file exceeds the maximum allowed size limit (15 MB).';
   if (status === 422) return 'Validation failed: file content or input format is invalid.';
   if (status === 429) return 'Too many requests. Please wait a moment and try again.';
@@ -93,13 +189,15 @@ async function apiRequest(endpoint, { method = 'GET', body, headers = {}, timeou
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const authHeaders = buildInspectorAuthHeaders();
+  const mergedHeaders = { ...authHeaders, ...headers };
 
   let res;
   try {
     res = await fetch(`${API_BASE_URL}${endpoint}`, {
       method,
       body,
-      headers,
+      headers: mergedHeaders,
       signal: controller.signal,
     });
   } catch (err) {
@@ -129,7 +227,7 @@ async function apiRequest(endpoint, { method = 'GET', body, headers = {}, timeou
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (contentType.includes('text/html')) {
       throw new ApiError(
-        'Received HTML instead of a PDF document. Verify VITE_API_URL configuration.',
+        'Received HTML instead of a downloadable document. Verify VITE_API_URL configuration.',
         { status: res.status, code: 'INVALID_RESPONSE' }
       );
     }
@@ -171,6 +269,21 @@ export function evaluatePreset(presetId) {
   });
 }
 
+export function createInspectionSession(payload) {
+  return apiRequest('/inspections', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: 20000,
+  });
+}
+
+export function getInspection(inspectionId) {
+  return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}`, {
+    timeoutMs: 20000,
+  });
+}
+
 export function processInspection(formData) {
   return apiRequest('/inspections/process', {
     method: 'POST',
@@ -179,10 +292,57 @@ export function processInspection(formData) {
   });
 }
 
+export function appendCaptureToInspection(inspectionId, formData) {
+  return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}/captures`, {
+    method: 'POST',
+    body: formData,
+    timeoutMs: 120000,
+  });
+}
+
+export function completeInspectionSession(inspectionId, payload = {}) {
+  return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: 25000,
+  });
+}
+
+export function patchDeclarationOverride(inspectionId, fieldName, payload) {
+  return apiRequest(
+    `/inspections/${encodeURIComponent(inspectionId)}/declarations/${encodeURIComponent(fieldName)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      timeoutMs: 25000,
+    }
+  );
+}
+
 export function retryInspectionOcr(inspectionId) {
   return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}/process`, {
     method: 'POST',
     timeoutMs: 120000,
+  });
+}
+
+export function fetchDetectability(inspectionId) {
+  return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}/detectability`, {
+    timeoutMs: 20000,
+  });
+}
+
+export function fetchUncertainty(inspectionId) {
+  return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}/uncertainty`, {
+    timeoutMs: 20000,
+  });
+}
+
+export function fetchProminence(inspectionId) {
+  return apiRequest(`/inspections/${encodeURIComponent(inspectionId)}/prominence`, {
+    timeoutMs: 20000,
   });
 }
 
@@ -218,4 +378,60 @@ export function generatePdfReport(payload) {
 
 export function fetchMlMetrics() {
   return apiRequest('/ml/metrics', { timeoutMs: 15000 });
+}
+
+export function runBenchmarkExperiment(payload) {
+  return apiRequest('/benchmarks/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: 120000,
+  });
+}
+
+export function listBenchmarkExperiments() {
+  return apiRequest('/benchmarks/experiments', { timeoutMs: 20000 });
+}
+
+export function getBenchmarkExperiment(expId) {
+  return apiRequest(`/benchmarks/experiments/${encodeURIComponent(expId)}`, {
+    timeoutMs: 20000,
+  });
+}
+
+export function getBenchmarkExportUrl(expId, format = 'json') {
+  const fmt = ['json', 'csv', 'svg'].includes(String(format || '').toLowerCase())
+    ? String(format).toLowerCase()
+    : 'json';
+  return `${API_BASE_URL}/benchmarks/experiments/${encodeURIComponent(expId)}/export?format=${encodeURIComponent(fmt)}`;
+}
+
+export function downloadBenchmarkExport(expId, format = 'json') {
+  const fmt = ['json', 'csv', 'svg'].includes(String(format || '').toLowerCase())
+    ? String(format).toLowerCase()
+    : 'json';
+  return apiRequest(
+    `/benchmarks/experiments/${encodeURIComponent(expId)}/export?format=${encodeURIComponent(fmt)}`,
+    { expectBlob: true, timeoutMs: 30000 }
+  );
+}
+
+export function listAnnotations() {
+  return apiRequest('/benchmarks/annotations', { timeoutMs: 20000 });
+}
+
+export function createAnnotation(payload) {
+  return apiRequest('/benchmarks/annotations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    timeoutMs: 25000,
+  });
+}
+
+export function deleteAnnotation(annId) {
+  return apiRequest(`/benchmarks/annotations/${encodeURIComponent(annId)}`, {
+    method: 'DELETE',
+    timeoutMs: 20000,
+  });
 }

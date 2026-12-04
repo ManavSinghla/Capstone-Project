@@ -1,0 +1,591 @@
+{
+  "environmentMeta": {
+    "pythonVersion": "3.14.7",
+    "ocrEngineMode": "SYNTHETIC_OPTICAL_MODEL",
+    "nodeComplianceEngine": "backend/src/services/benchmark-eval-cli.js",
+    "seed": 42,
+    "configsEvaluated": [
+      "baseline",
+      "ablation_no_detectability",
+      "ablation_no_negative_evidence",
+      "ablation_no_adaptive_capture",
+      "ablation_no_local_calibration",
+      "ablation_no_uncertainty",
+      "ablation_no_correlation_fusion",
+      "full_system"
+    ],
+    "annotationsDir": "C:\\LPU\\Capstone Project\\backend\\storage\\uploads\\_benchmarks\\annotations",
+    "totalDurationMs": 111962
+  },
+  "datasetScope": "SIMULATED",
+  "sampleCount": 40,
+  "status": "COMPLETED",
+  "primaryConfig": "full_system",
+  "metrics": {
+    "sampleCount": 40,
+    "extractionPrecision": 1.0,
+    "extractionRecall": 0.9206,
+    "extractionF1": 0.9587,
+    "falseNonComplianceRate": 0.0,
+    "falseMissingDeclarationRate": 0.0,
+    "missingDetectionPrecision": 0.5,
+    "missingDetectionRecall": 1.0,
+    "fontHeightMaeMm": 0.0057,
+    "fontHeightRmseMm": 0.0071,
+    "intervalCoverageRate": 1.0,
+    "measurementIntervalCoverage": 1.0,
+    "surfaceCoverageAccuracy": 1.0,
+    "detectabilityPredictionAccuracy": 0.9688,
+    "avgCapturesPerInspection": 2.375,
+    "avgInspectionTimeMs": 21.48,
+    "manualReviewRate": 0.625,
+    "duplicateSensitivity": 0.0,
+    "glareRobustness": 0.9933,
+    "blurRobustness": 0.8091,
+    "curvatureRobustness": null
+  },
+  "perConditionMetrics": {
+    "glare": {
+      "sampleCount": 5,
+      "extractionF1": 0.9867,
+      "falseNonComplianceRate": 0.0,
+      "falseMissingDeclarationRate": 0.0,
+      "robustnessScore": 0.9933
+    },
+    "blur": {
+      "sampleCount": 5,
+      "extractionF1": 0.6182,
+      "falseNonComplianceRate": 0.0,
+      "falseMissingDeclarationRate": 0.0,
+      "robustnessScore": 0.8091
+    },
+    "curvature": {
+      "sampleCount": 0
+    },
+    "mlTestSplits": {
+      "declarationTestCount": 707,
+      "declarationTestAccuracy": 0.983,
+      "prominenceTestCount": 317,
+      "prominenceTestAccuracy": 0.9874
+    }
+  },
+  "durationMs": 5205,
+  "ablations": {
+    "baseline": {
+      "config": "baseline",
+      "ablationFlags": {
+        "useDetectabilityMapping": false,
+        "useNegativeEvidence": false,
+        "useAdaptiveCapture": false,
+        "useLocalCalibration": false,
+        "useUncertainty": false,
+        "useCorrelationFusion": false
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.7429,
+        "extractionF1": 0.8525,
+        "falseNonComplianceRate": 0.5,
+        "falseMissingDeclarationRate": 0.525,
+        "missingDetectionPrecision": 0.0397,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0,
+        "fontHeightRmseMm": 0.0,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.9219,
+        "avgCapturesPerInspection": 2.0,
+        "avgInspectionTimeMs": 10.53,
+        "manualReviewRate": 0.225,
+        "duplicateSensitivity": 1.0,
+        "glareRobustness": 0.4198,
+        "blurRobustness": 0.3091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.8396,
+          "falseNonComplianceRate": 1.0,
+          "falseMissingDeclarationRate": 1.0,
+          "robustnessScore": 0.4198
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 1.0,
+          "falseMissingDeclarationRate": 1.0,
+          "robustnessScore": 0.3091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 359
+    },
+    "ablation_no_detectability": {
+      "config": "ablation_no_detectability",
+      "ablationFlags": {
+        "useDetectabilityMapping": false,
+        "useNegativeEvidence": true,
+        "useAdaptiveCapture": true,
+        "useLocalCalibration": true,
+        "useUncertainty": true,
+        "useCorrelationFusion": true
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.9206,
+        "extractionF1": 0.9587,
+        "falseNonComplianceRate": 0.0,
+        "falseMissingDeclarationRate": 0.0,
+        "missingDetectionPrecision": 0.5,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0063,
+        "fontHeightRmseMm": 0.0078,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.9531,
+        "avgCapturesPerInspection": 2.375,
+        "avgInspectionTimeMs": 20.45,
+        "manualReviewRate": 0.625,
+        "duplicateSensitivity": 0.0,
+        "glareRobustness": 0.9933,
+        "blurRobustness": 0.8091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.9867,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.9933
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.8091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 738
+    },
+    "ablation_no_negative_evidence": {
+      "config": "ablation_no_negative_evidence",
+      "ablationFlags": {
+        "useDetectabilityMapping": true,
+        "useNegativeEvidence": false,
+        "useAdaptiveCapture": true,
+        "useLocalCalibration": true,
+        "useUncertainty": true,
+        "useCorrelationFusion": true
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.7746,
+        "extractionF1": 0.873,
+        "falseNonComplianceRate": 0.375,
+        "falseMissingDeclarationRate": 0.425,
+        "missingDetectionPrecision": 0.0431,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0048,
+        "fontHeightRmseMm": 0.0073,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.9688,
+        "avgCapturesPerInspection": 2.125,
+        "avgInspectionTimeMs": 17.87,
+        "manualReviewRate": 0.35,
+        "duplicateSensitivity": 0.0,
+        "glareRobustness": 0.9933,
+        "blurRobustness": 0.3091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.9867,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.2,
+          "robustnessScore": 0.9933
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 1.0,
+          "falseMissingDeclarationRate": 1.0,
+          "robustnessScore": 0.3091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 646
+    },
+    "ablation_no_adaptive_capture": {
+      "config": "ablation_no_adaptive_capture",
+      "ablationFlags": {
+        "useDetectabilityMapping": true,
+        "useNegativeEvidence": true,
+        "useAdaptiveCapture": false,
+        "useLocalCalibration": true,
+        "useUncertainty": true,
+        "useCorrelationFusion": true
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.7429,
+        "extractionF1": 0.8525,
+        "falseNonComplianceRate": 0.0,
+        "falseMissingDeclarationRate": 0.0,
+        "missingDetectionPrecision": 0.5,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0061,
+        "fontHeightRmseMm": 0.0081,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.875,
+        "avgCapturesPerInspection": 2.0,
+        "avgInspectionTimeMs": 13.62,
+        "manualReviewRate": 0.9,
+        "duplicateSensitivity": 0.0,
+        "glareRobustness": 0.9198,
+        "blurRobustness": 0.8091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.8396,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.9198
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.8091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 483
+    },
+    "ablation_no_local_calibration": {
+      "config": "ablation_no_local_calibration",
+      "ablationFlags": {
+        "useDetectabilityMapping": true,
+        "useNegativeEvidence": true,
+        "useAdaptiveCapture": true,
+        "useLocalCalibration": false,
+        "useUncertainty": true,
+        "useCorrelationFusion": true
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.9206,
+        "extractionF1": 0.9587,
+        "falseNonComplianceRate": 0.0,
+        "falseMissingDeclarationRate": 0.0,
+        "missingDetectionPrecision": 0.5,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0071,
+        "fontHeightRmseMm": 0.0101,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.9688,
+        "avgCapturesPerInspection": 2.375,
+        "avgInspectionTimeMs": 21.92,
+        "manualReviewRate": 0.625,
+        "duplicateSensitivity": 0.0,
+        "glareRobustness": 0.9933,
+        "blurRobustness": 0.8091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.9867,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.9933
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.8091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 797
+    },
+    "ablation_no_uncertainty": {
+      "config": "ablation_no_uncertainty",
+      "ablationFlags": {
+        "useDetectabilityMapping": true,
+        "useNegativeEvidence": true,
+        "useAdaptiveCapture": true,
+        "useLocalCalibration": true,
+        "useUncertainty": false,
+        "useCorrelationFusion": true
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.9206,
+        "extractionF1": 0.9587,
+        "falseNonComplianceRate": 0.0,
+        "falseMissingDeclarationRate": 0.0,
+        "missingDetectionPrecision": 0.5,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0,
+        "fontHeightRmseMm": 0.0,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.9688,
+        "avgCapturesPerInspection": 2.375,
+        "avgInspectionTimeMs": 17.52,
+        "manualReviewRate": 0.55,
+        "duplicateSensitivity": 0.0,
+        "glareRobustness": 0.9933,
+        "blurRobustness": 0.8091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.9867,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.9933
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.8091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 620
+    },
+    "ablation_no_correlation_fusion": {
+      "config": "ablation_no_correlation_fusion",
+      "ablationFlags": {
+        "useDetectabilityMapping": true,
+        "useNegativeEvidence": true,
+        "useAdaptiveCapture": true,
+        "useLocalCalibration": true,
+        "useUncertainty": true,
+        "useCorrelationFusion": false
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.9206,
+        "extractionF1": 0.9587,
+        "falseNonComplianceRate": 0.0,
+        "falseMissingDeclarationRate": 0.0,
+        "missingDetectionPrecision": 0.5,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0057,
+        "fontHeightRmseMm": 0.0078,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.9688,
+        "avgCapturesPerInspection": 2.375,
+        "avgInspectionTimeMs": 21.59,
+        "manualReviewRate": 0.625,
+        "duplicateSensitivity": 1.0,
+        "glareRobustness": 0.9933,
+        "blurRobustness": 0.8091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.9867,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.9933
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.8091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 783
+    },
+    "full_system": {
+      "config": "full_system",
+      "ablationFlags": {
+        "useDetectabilityMapping": true,
+        "useNegativeEvidence": true,
+        "useAdaptiveCapture": true,
+        "useLocalCalibration": true,
+        "useUncertainty": true,
+        "useCorrelationFusion": true
+      },
+      "sampleCount": 40,
+      "status": "COMPLETED",
+      "metrics": {
+        "sampleCount": 40,
+        "extractionPrecision": 1.0,
+        "extractionRecall": 0.9206,
+        "extractionF1": 0.9587,
+        "falseNonComplianceRate": 0.0,
+        "falseMissingDeclarationRate": 0.0,
+        "missingDetectionPrecision": 0.5,
+        "missingDetectionRecall": 1.0,
+        "fontHeightMaeMm": 0.0057,
+        "fontHeightRmseMm": 0.0071,
+        "intervalCoverageRate": 1.0,
+        "measurementIntervalCoverage": 1.0,
+        "surfaceCoverageAccuracy": 1.0,
+        "detectabilityPredictionAccuracy": 0.9688,
+        "avgCapturesPerInspection": 2.375,
+        "avgInspectionTimeMs": 21.48,
+        "manualReviewRate": 0.625,
+        "duplicateSensitivity": 0.0,
+        "glareRobustness": 0.9933,
+        "blurRobustness": 0.8091,
+        "curvatureRobustness": null
+      },
+      "perConditionMetrics": {
+        "glare": {
+          "sampleCount": 5,
+          "extractionF1": 0.9867,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.9933
+        },
+        "blur": {
+          "sampleCount": 5,
+          "extractionF1": 0.6182,
+          "falseNonComplianceRate": 0.0,
+          "falseMissingDeclarationRate": 0.0,
+          "robustnessScore": 0.8091
+        },
+        "curvature": {
+          "sampleCount": 0
+        },
+        "mlTestSplits": {
+          "declarationTestCount": 707,
+          "declarationTestAccuracy": 0.983,
+          "prominenceTestCount": 317,
+          "prominenceTestAccuracy": 0.9874
+        }
+      },
+      "durationMs": 779
+    }
+  },
+  "chartsData": {
+    "bars": [
+      {
+        "label": "Extraction F1",
+        "value": 0.9587
+      },
+      {
+        "label": "False Non-Compliance",
+        "value": 0
+      },
+      {
+        "label": "False Missing",
+        "value": 0
+      },
+      {
+        "label": "Interval Coverage",
+        "value": 1.0
+      }
+    ]
+  }
+}

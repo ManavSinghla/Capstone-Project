@@ -83,10 +83,20 @@ export default function ImageUploader({
   };
 
   const handleDimNumber = (key, rawValue) => {
-    const parsed = rawValue === '' ? '' : parseFloat(rawValue);
+    if (rawValue === '') {
+      const nextDims = { ...dimensions };
+      if (packageShape === 'OTHER') {
+        delete nextDims[key];
+      } else {
+        nextDims[key] = 0;
+      }
+      onDimensionsChange(nextDims);
+      return;
+    }
+    const parsed = parseFloat(rawValue);
     onDimensionsChange({
       ...dimensions,
-      [key]: parsed === '' || Number.isNaN(parsed) ? 0 : parsed,
+      [key]: Number.isNaN(parsed) ? 0 : parsed,
     });
   };
 
@@ -236,13 +246,17 @@ export default function ImageUploader({
                   : 'text-amber-700 bg-amber-50 border-amber-200'
               }`}
             >
-              {pdpArea ? `${pdpArea} cm²` : 'Enter valid dimensions'}
+              {pdpArea
+                ? `${pdpArea} cm²`
+                : packageShape === 'OTHER'
+                ? 'Optional / Unmeasurable (Rule 7 -> Review)'
+                : 'Enter valid dimensions'}
             </span>
           </div>
         </div>
 
         {/* Shape Toggle */}
-        <div className="grid grid-cols-2 gap-2 mb-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
           <button
             type="button"
             disabled={isProcessing}
@@ -267,10 +281,75 @@ export default function ImageUploader({
           >
             Cylindrical Can / Bottle
           </button>
+          <button
+            type="button"
+            disabled={isProcessing}
+            onClick={() => onPackageShapeChange('OTHER')}
+            className={`py-1.5 px-2 text-xs font-medium rounded-lg border transition-all min-h-[32px] cursor-pointer disabled:opacity-50 ${
+              packageShape === 'OTHER'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            Other / Irregular Shape
+          </button>
         </div>
 
         {/* Dynamic Dimension Fields */}
-        {packageShape === 'RECTANGULAR' ? (
+        {packageShape === 'OTHER' ? (
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label htmlFor="dim-other-pdp" className="block text-[10px] text-slate-500 mb-0.5">
+                  Explicit PDP Area (cm²)
+                </label>
+                <input
+                  id="dim-other-pdp"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  placeholder="Optional"
+                  value={dimensions.pdpAreaSqCm ?? ''}
+                  onChange={(e) => handleDimNumber('pdpAreaSqCm', e.target.value)}
+                  className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="dim-other-height" className="block text-[10px] text-slate-500 mb-0.5">
+                  Envelope Height (cm)
+                </label>
+                <input
+                  id="dim-other-height"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  placeholder="Optional"
+                  value={dimensions.height_cm ?? ''}
+                  onChange={(e) => handleDimNumber('height_cm', e.target.value)}
+                  className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="dim-other-width" className="block text-[10px] text-slate-500 mb-0.5">
+                  Envelope Width (cm)
+                </label>
+                <input
+                  id="dim-other-width"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  placeholder="Optional"
+                  value={dimensions.width_cm ?? ''}
+                  onChange={(e) => handleDimNumber('width_cm', e.target.value)}
+                  className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md focus:ring-1 focus:ring-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Irregular packaging uses explicit PDP area or bounding envelope (H×W) when measurable; otherwise Rule 7 safely routes to <strong>NEEDS_REVIEW</strong> without fabricating area.
+            </p>
+          </div>
+        ) : packageShape === 'RECTANGULAR' ? (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label htmlFor="dim-height" className="block text-[10px] text-slate-500 mb-0.5">

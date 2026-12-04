@@ -12,6 +12,8 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
+from app.preprocessing.quality_checker import compute_region_telemetry
+
 
 def _estimate_curvature_and_skew(gray: np.ndarray, rect_box: tuple[int, int, int, int]) -> tuple[float, float]:
     """
@@ -82,6 +84,7 @@ def map_package_surface(
     declared_panel_type: str = "PDP",
     package_shape: str = "RECTANGULAR",
     contour_bbox_orig: Optional[list[int]] = None,
+    local_calibration: Optional[dict[str, Any]] = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
     Identify the dominant package surface, estimate curvature/skew, extract an ORB
@@ -159,4 +162,11 @@ def map_package_surface(
         "perspective_skew_deg": skew_deg,
         "orb_fingerprint": orb_fp,
     }
+    if local_calibration is not None:
+        surface_summary["region_telemetry"] = compute_region_telemetry(
+            scaled_image,
+            scale_factor=sf,
+            surface_summary=surface_summary,
+            local_calibration=local_calibration,
+        )
     return block_updates, surface_summary

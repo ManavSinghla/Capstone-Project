@@ -9,6 +9,11 @@ import {
   Scale,
   FileText,
 } from './Icons';
+import {
+  classifyComplianceEvidenceTier,
+  RULE_TO_FIELD_MAP,
+  NEGATIVE_EVIDENCE_META,
+} from '../services/clientComplianceEngine';
 
 export default function ComplianceScorecard({
   evaluations = [],
@@ -26,6 +31,8 @@ export default function ComplianceScorecard({
   canExportPdf = false,
   penaltyInfo = null,
   onOpenPenaltyModal = null,
+  negativeEvidence = null,
+  measurementIntervals = [],
 }) {
   const [filter, setFilter] = useState('ALL');
   const [expandedCode, setExpandedCode] = useState(null);
@@ -34,6 +41,19 @@ export default function ComplianceScorecard({
   const failedCount = evaluations.filter((e) => e.status === 'NON_COMPLIANT').length;
   const reviewCount = evaluations.filter((e) => e.status === 'NEEDS_REVIEW').length;
   const naCount = evaluations.filter((e) => e.status === 'NOT_APPLICABLE').length;
+
+  const tierMap = {};
+  let verifiedCount = 0;
+  let estimatedCount = 0;
+  let uncertainCount = 0;
+
+  for (const ev of evaluations) {
+    const info = classifyComplianceEvidenceTier(ev, negativeEvidence, measurementIntervals);
+    tierMap[ev.ruleCode] = info;
+    if (info.tier === 'VERIFIED') verifiedCount += 1;
+    else if (info.tier === 'ESTIMATED') estimatedCount += 1;
+    else uncertainCount += 1;
+  }
 
   const filteredEvaluations = evaluations.filter((e) => {
     if (filter === 'ALL') return true;
@@ -80,6 +100,29 @@ export default function ComplianceScorecard({
           </span>
         );
     }
+  };
+
+  const getTierBadge = (tierInfo) => {
+    if (!tierInfo) return null;
+    if (tierInfo.tier === 'VERIFIED') {
+      return (
+        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+          Verified: {tierInfo.label}
+        </span>
+      );
+    }
+    if (tierInfo.tier === 'ESTIMATED') {
+      return (
+        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200">
+          Estimated: {tierInfo.label}
+        </span>
+      );
+    }
+    return (
+      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+        Uncertain: {tierInfo.label}
+      </span>
+    );
   };
 
   const bannerTheme = () => {
@@ -146,6 +189,22 @@ export default function ComplianceScorecard({
             </div>
           )}
         </div>
+
+        {/* Epistemic Evidence Separation Summary */}
+        {evaluations.length > 0 && (
+          <div className="mt-2.5 pt-2 border-t border-slate-200/70 flex flex-wrap items-center gap-2 text-[10px]">
+            <span className="font-semibold text-slate-600">Epistemic Evidence Split:</span>
+            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+              {verifiedCount} Verified Results
+            </span>
+            <span className="px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 border border-cyan-200 font-semibold">
+              {estimatedCount} Estimated Measurements
+            </span>
+            <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-semibold">
+              {uncertainCount} Uncertain / Unresolved
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Explicit Mode & Error Notices */}
@@ -257,6 +316,11 @@ export default function ComplianceScorecard({
           filteredEvaluations.map((item) => {
             const isExpanded = expandedCode === item.ruleCode;
             const isRule7 = item.ruleCode === 'RULE_7_FONT_SIZE';
+            const tierInfo = tierMap[item.ruleCode];
+            const fieldKey = RULE_TO_FIELD_MAP[item.ruleCode];
+            const neEntry = fieldKey && negativeEvidence ? negativeEvidence[fieldKey] : null;
+            const neMeta = neEntry ? NEGATIVE_EVIDENCE_META[neEntry.state] : null;
+
             return (
               <div key={item.ruleCode} className="p-2.5 sm:p-3 rounded-lg hover:bg-slate-50 transition-colors">
                 <button
@@ -274,22 +338,30 @@ export default function ComplianceScorecard({
                       <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
                         {item.explanation}
                       </p>
-                      {isRule7 && item.metadata && (
-                        <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px]">
-                          <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-semibold">
-                            Required Min: {item.metadata.requiredMm ? `${item.metadata.requiredMm} mm` : 'N/A'}
+                      <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px]">
+                        {getTierBadge(tierInfo)}
+                        {neEntry && (
+                          <span className={`px-1.5 py-0.5 rounded border font-mono font-bold ${neMeta?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                            {neEntry.state}
                           </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded border font-semibold ${
-                              item.metadata.observedMm
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}
-                          >
-                            Measured: {item.metadata.observedMm ? `${item.metadata.observedMm} mm` : 'Unavailable (Manual Check)'}
-                          </span>
-                        </div>
-                      )}
+                        )}
+                        {isRule7 && item.metadata && (
+                          <>
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-semibold">
+                              Required Min: {item.metadata.requiredMm ? `${item.metadata.requiredMm} mm` : 'N/A'}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded border font-semibold ${
+                                item.metadata.observedMm
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}
+                            >
+                              Measured: {item.metadata.observedMm ? `${item.metadata.observedMm} mm` : 'Unavailable (Manual Check)'}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 pl-1 shrink-0">
@@ -306,6 +378,13 @@ export default function ComplianceScorecard({
                       <span className="font-semibold">Legal Citation:</span>
                       <span className="font-mono text-blue-700 break-words">{item.legalCitation}</span>
                     </div>
+                    {neEntry && (
+                      <div className="text-slate-600 flex flex-wrap gap-3 font-mono text-[10px]">
+                        <span>Coverage: {Math.round((neEntry.coverageCompleteness ?? 0) * 100)}%</span>
+                        <span>Validated Detectability: {Math.round((neEntry.validatedDetectability ?? 0) * 100)}%</span>
+                        <span>Sub-min Risk: {neEntry.belowThresholdRisk ? 'YES' : 'NO'}</span>
+                      </div>
+                    )}
                     {item.evidenceSnippet && (
                       <div className="text-slate-600">
                         <span className="font-semibold block">Extracted Evidence:</span>

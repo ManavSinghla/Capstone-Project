@@ -167,6 +167,9 @@ def _mlp_predict_proba(features: dict[str, float]) -> dict[str, Any]:
             name: round(float(probs[i]), 4)
             for i, name in enumerate(art["label_names"])
         },
+        "advisory_only": True,
+        "advisoryOnly": True,
+        "intentional_deception_classified": False,
     }
 
 
@@ -234,11 +237,14 @@ def analyze_text_blocks(
     image_height: int,
     blur_score: float,
     glare_percentage: float,
+    illumination_prominence: dict[str, Any] | None = None,
+    local_calibration: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
     Run both ML models across extracted OCR TextBlocks:
       1. Classify each block's semantic LM(PC) declaration field.
-      2. Score dark-pattern prominence risk for statutory declaration blocks.
+      2. Score advisory visual prominence risk for statutory declaration blocks
+         (never classifying intentional deception solely from ML predictions).
 
     Returns (per_block_enrichments, aggregate_ml_analysis).
     """
@@ -251,6 +257,19 @@ def analyze_text_blocks(
             "dark_pattern_score": 0.0,
             "dark_pattern_risk": "LOW",
             "prominence_warnings": [],
+            "advisory_only": True,
+            "advisoryOnly": True,
+            "risk_indicators": (illumination_prominence or {}).get("risk_indicators") or {
+                "advisoryOnly": True,
+                "advisory_only": True,
+                "intentionalDeceptionClassified": False,
+                "lowPrintedProminence": False,
+                "insufficientCharacterHeight": False,
+                "glareAffected": glare_percentage > 12.0,
+                "shadowAffected": False,
+                "poorImageResolution": blur_score < 100.0,
+                "uncertainVisualEvidence": True,
+            },
         }
 
     font_heights = [
@@ -258,6 +277,12 @@ def analyze_text_blocks(
         for b in text_blocks
     ]
     max_font_px = max(font_heights) if font_heights else 24.0
+
+    per_block_illum = {
+        str(item.get("block_id")): item
+        for item in ((illumination_prominence or {}).get("per_block_contrast") or [])
+        if item.get("block_id") is not None
+    }
 
     enrichments: list[dict[str, Any]] = []
     predicted_fields: dict[str, int] = {}
@@ -288,15 +313,25 @@ def analyze_text_blocks(
             glare_percentage=glare_percentage,
         )
 
+        illum_info = per_block_illum.get(str(getattr(b, "id", ""))) or {}
+        glare_art = float(illum_info.get("glare_ratio") or 0.0) > 0.15
+        shadow_art = float(illum_info.get("shadow_ratio") or 0.0) > 0.20
+
         if field != "OTHER_NOISE" and pred["ml_confidence"] >= 0.55:
-            statutory_risk_scores.append(dp["risk_score"])
-            if dp["risk_label"] in ("POTENTIALLY_MISLEADING_PRESENTATION", "DECEPTIVE_DARK_PATTERN"):
+            # Down-weight lighting artifacts so glare/shadow does not masquerade as printed deception
+            adj_score = dp["risk_score"] * (0.55 if (glare_art or shadow_art) else 1.0)
+            statutory_risk_scores.append(adj_score)
+            if glare_art or shadow_art:
                 warnings.append(
-                    f"{field} declaration ('{b.text[:45]}') exhibits low visual prominence / edge crowding (risk {dp['risk_score']:.2f})."
+                    f"[Advisory] {field} block affected by capture {'glare' if glare_art else 'shadow'}; recapture under diffused light."
+                )
+            elif dp["risk_label"] in ("POTENTIALLY_MISLEADING_PRESENTATION", "DECEPTIVE_DARK_PATTERN"):
+                warnings.append(
+                    f"[Advisory] {field} declaration ('{b.text[:45]}') exhibits low visual prominence / edge crowding (risk {dp['risk_score']:.2f})."
                 )
             elif dp["risk_label"] == "LOW_PROMINENCE_WARNING":
                 warnings.append(
-                    f"{field} declaration has reduced relative font prominence vs headline (risk {dp['risk_score']:.2f})."
+                    f"[Advisory] {field} declaration has reduced relative font prominence vs headline (risk {dp['risk_score']:.2f})."
                 )
 
         enrichments.append({
@@ -317,6 +352,19 @@ def analyze_text_blocks(
     else:
         agg_risk = "LOW"
 
+    cal_valid = bool((local_calibration or {}).get("is_calibrated") and (local_calibration or {}).get("is_valid"))
+    risk_indicators = (illumination_prominence or {}).get("risk_indicators") or {
+        "advisoryOnly": True,
+        "advisory_only": True,
+        "intentionalDeceptionClassified": False,
+        "lowPrintedProminence": agg_score >= 0.50 and glare_percentage <= 12.0,
+        "insufficientCharacterHeight": False,
+        "glareAffected": glare_percentage > 12.0,
+        "shadowAffected": False,
+        "poorImageResolution": blur_score < 100.0,
+        "uncertainVisualEvidence": (not cal_valid) or glare_percentage > 12.0 or blur_score < 100.0,
+    }
+
     return enrichments, {
         "classifier_model": "TfidfFeatureUnion+LogisticRegression",
         "dark_pattern_model": "StandardScaler+MLP(32,16)",
@@ -325,4 +373,7 @@ def analyze_text_blocks(
         "dark_pattern_score": agg_score,
         "dark_pattern_risk": agg_risk,
         "prominence_warnings": warnings[:5],
+        "advisory_only": True,
+        "advisoryOnly": True,
+        "risk_indicators": risk_indicators,
     }

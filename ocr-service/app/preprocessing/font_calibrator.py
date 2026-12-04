@@ -18,6 +18,11 @@ from typing import Any, Optional
 import cv2
 import numpy as np
 
+from app.preprocessing.local_calibrator import (
+    calibrate_local_geometry,
+    lookup_local_scale_for_bbox,
+)
+
 
 STATUTORY_FIELDS = {
     "MRP",
@@ -98,6 +103,8 @@ def detect_package_contour_scale(
     Detect the outer physical package silhouette contour and calibrate pixels-per-mm
     using the declared physical dimensions (in cm).
     """
+    if (package_shape or "").strip().upper() == "OTHER":
+        return None, None
     if package_height_cm is None or package_height_cm <= 0:
         return None, None
 
@@ -203,6 +210,14 @@ def measure_glyph_stroke_height_px(
     return box_h * 0.78
 
 
+def _legacy_calibration_method(local_method: str) -> str:
+    if local_method == "ARUCO_MARKER":
+        return "ARUCO_MARKER"
+    if local_method in ("PLANAR_HOMOGRAPHY", "CYLINDRICAL_RECTIFICATION", "PACKAGE_CONTOUR"):
+        return "PACKAGE_CONTOUR"
+    return "UNCALIBRATED"
+
+
 def calibrate_and_measure_fonts(
     scaled_image: np.ndarray,
     scale_factor: float,
@@ -211,41 +226,48 @@ def calibrate_and_measure_fonts(
     package_width_cm: Optional[float] = None,
     package_shape: str = "RECTANGULAR",
     reference_marker_mm: float = 20.0,
+    local_calibration: Optional[dict[str, Any]] = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """
     Calibrate pixels-per-mm and compute physical glyph height (mm) for every OCR block.
 
     Note: text_blocks passed here are expected to already be in original unscaled coordinates,
     while scaled_image is resized by scale_factor relative to original dimensions.
+    Preserves legacy `calibration_method` in {"ARUCO_MARKER", "PACKAGE_CONTOUR", "UNCALIBRATED"}
+    while leveraging spatially varying local scale from `local_calibrator`.
     """
     gray = cv2.cvtColor(scaled_image, cv2.COLOR_BGR2GRAY) if len(scaled_image.shape) == 3 else scaled_image
     sf = scale_factor if scale_factor > 0 else 1.0
+    sh, sw = gray.shape[:2]
+    orig_w = max(1, round(sw / sf))
+    orig_h = max(1, round(sh / sf))
 
-    px_per_mm_scaled, ref_bbox_scaled = detect_aruco_scale(gray, marker_size_mm=reference_marker_mm)
-    method = "ARUCO_MARKER"
-
-    if px_per_mm_scaled is None:
-        px_per_mm_scaled, ref_bbox_scaled = detect_package_contour_scale(
-            gray,
+    if local_calibration is None:
+        local_calibration = calibrate_local_geometry(
+            scaled_image,
+            scale_factor=sf,
             package_height_cm=package_height_cm,
             package_width_cm=package_width_cm,
             package_shape=package_shape,
+            reference_marker_mm=reference_marker_mm,
         )
-        method = "PACKAGE_CONTOUR" if px_per_mm_scaled is not None else "UNCALIBRATED"
 
-    is_calibrated = px_per_mm_scaled is not None and px_per_mm_scaled > 0
-    px_per_mm_orig = (px_per_mm_scaled / sf) if is_calibrated else None
-    ref_bbox_orig = (
-        [round(v / sf) for v in ref_bbox_scaled]
-        if ref_bbox_scaled is not None
-        else None
-    )
+    is_calibrated = bool(local_calibration.get("is_calibrated") and local_calibration.get("is_valid"))
+    method = _legacy_calibration_method(str(local_calibration.get("method") or "UNCALIBRATED")) if is_calibrated else "UNCALIBRATED"
+    px_per_mm_orig = local_calibration.get("global_px_per_mm") if is_calibrated else None
+    ref_bbox_orig = local_calibration.get("reference_bbox_px") if is_calibrated else None
 
     per_block_updates: list[dict[str, Any]] = []
     statutory_measurements: list[dict[str, Any]] = []
 
     for b in text_blocks:
         # Project original bbox back onto scaled gray image for fast glyph stroke measurement
+        orig_bbox = {
+            "x_min": b.bounding_box.x_min,
+            "y_min": b.bounding_box.y_min,
+            "x_max": b.bounding_box.x_max,
+            "y_max": b.bounding_box.y_max,
+        }
         scaled_bbox = {
             "x_min": round(b.bounding_box.x_min * sf),
             "y_min": round(b.bounding_box.y_min * sf),
@@ -256,8 +278,13 @@ def calibrate_and_measure_fonts(
         glyph_px_orig = round(glyph_px_scaled / sf, 1)
 
         height_mm: Optional[float] = None
-        if is_calibrated and px_per_mm_orig:
-            height_mm = round(glyph_px_orig / px_per_mm_orig, 2)
+        if is_calibrated:
+            local_px_mm, cell_valid = lookup_local_scale_for_bbox(
+                local_calibration, orig_bbox, orig_w, orig_h
+            )
+            eff_scale = local_px_mm if (cell_valid and local_px_mm) else None
+            if eff_scale and eff_scale > 0:
+                height_mm = round(glyph_px_orig / eff_scale, 2)
 
         per_block_updates.append({
             "estimated_font_height_px": glyph_px_orig,
@@ -286,7 +313,7 @@ def calibrate_and_measure_fonts(
     summary = {
         "is_calibrated": is_calibrated,
         "calibration_method": method,
-        "pixels_per_mm": round(px_per_mm_orig, 3) if px_per_mm_orig else None,
+        "pixels_per_mm": round(float(px_per_mm_orig), 3) if px_per_mm_orig else None,
         "reference_bbox_px": ref_bbox_orig,
         "min_statutory_font_mm": min_statutory_mm,
         "statutory_measurements": statutory_measurements[:12],
