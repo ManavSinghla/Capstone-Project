@@ -401,7 +401,13 @@ export function validateDimensionsClient(shape, dims = {}) {
 
   if (s === 'OTHER') {
     if (!dims || typeof dims !== 'object') return null;
-    for (const key of ['height_cm', 'width_cm', 'depth_cm', 'diameter_cm', 'circumference_cm', 'pdpAreaSqCm']) {
+    if (dims.pdpAreaSqCm !== undefined && dims.pdpAreaSqCm !== null && dims.pdpAreaSqCm !== '') {
+      const areaVal = Number(dims.pdpAreaSqCm);
+      if (!Number.isFinite(areaVal) || areaVal <= 0) {
+        return 'Enter a positive Explicit PDP Area (cm²).';
+      }
+    }
+    for (const key of ['height_cm', 'width_cm', 'depth_cm', 'diameter_cm', 'circumference_cm']) {
       if (dims[key] !== undefined && dims[key] !== null && dims[key] !== '') {
         const val = Number(dims[key]);
         if (!Number.isFinite(val) || val < 0) {
@@ -714,6 +720,32 @@ export function summarizeProminenceRisks(prominenceAnalysis = null) {
     hasLightingArtifact: Boolean(ri.glareAffected || ri.shadowAffected),
     hasGenuinePrintRisk: Boolean(ri.lowPrintedProminence || ri.insufficientCharacterHeight),
   };
+}
+
+export function trapDialogFocusKeyDown(e, dialogEl, onClose) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    onClose?.();
+    return;
+  }
+  if (e.key !== 'Tab' || !dialogEl || typeof document === 'undefined') return;
+  const focusables = Array.from(
+    dialogEl.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => el.offsetParent !== null);
+  if (focusables.length === 0) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey) {
+    if (document.activeElement === first || !dialogEl.contains(document.activeElement)) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else if (document.activeElement === last || !dialogEl.contains(document.activeElement)) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
 

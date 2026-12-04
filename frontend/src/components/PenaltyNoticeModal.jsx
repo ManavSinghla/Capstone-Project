@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Scale, AlertTriangle, FileText } from './Icons';
+import { trapDialogFocusKeyDown } from '../services/clientComplianceEngine';
 
 export default function PenaltyNoticeModal({
   isOpen,
@@ -9,6 +10,23 @@ export default function PenaltyNoticeModal({
   inspectionId,
 }) {
   const [copied, setCopied] = useState(false);
+  const dialogRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const previousFocusRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen || !penaltyInfo) return undefined;
+    previousFocusRef.current = document.activeElement;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e) => trapDialogFocusKeyDown(e, dialogRef.current, onClose);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [isOpen, penaltyInfo, onClose]);
 
   if (!isOpen || !penaltyInfo) return null;
 
@@ -48,8 +66,16 @@ export default function PenaltyNoticeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Draft Statutory Notice and Penalty Reference"
+    >
+      <div
+        ref={dialogRef}
+        className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
+      >
         {/* Modal Header */}
         <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -66,8 +92,11 @@ export default function PenaltyNoticeModal({
             </div>
           </div>
           <button
+            ref={closeBtnRef}
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white transition-colors p-1 rounded-lg cursor-pointer"
+            aria-label="Close statutory notice modal"
+            className="text-slate-400 hover:text-white transition-colors p-1 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
           >
             ✕
           </button>

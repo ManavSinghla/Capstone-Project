@@ -23,6 +23,7 @@ from app.preprocessing.quality_checker import (
 )
 from app.schemas.ocr_schemas import BoundingBox, TextBlock
 from app.vision import (
+    classify_package_panel,
     estimate_surface_coverage,
     generate_capture_guidance,
     map_package_surface,
@@ -293,3 +294,77 @@ def test_process_image_and_reconcile_views_return_m2_telemetry():
     assert len(rec["registration_transforms"]) == 1
     assert len(rec["correlation_groups"]) == 1
     assert rec["multi_view_prominence"]["advisory_only"] is True
+
+
+def test_gate2_repairs_immutability_shadow_panel_and_registration():
+    from app.engines.mock_engine import MOCK_BLOCKS
+
+    # 1. _rescale_blocks must never mutate shared MOCK_BLOCKS across repeated requests
+    orig_bb = MOCK_BLOCKS[0].bounding_box.model_copy()
+    app.state.ocr_engine = MockOCREngine()
+    app.state.engine_name = "mock"
+    app.state.is_mock = True
+    client = TestClient(app)
+
+    hi_res = np.ones((1600, 1600, 3), dtype=np.uint8) * 235
+    # Put bright glare over mock MRP region (approx scaled coords)
+    hi_res[750:1150, 100:800] = (254, 254, 254)
+    _, buf = cv2.imencode(".jpg", hi_res)
+
+    r1 = client.post(
+        "/api/v1/ocr/process-image",
+        files={"file": ("hi1.jpg", buf.tobytes(), "image/jpeg")},
+        data={"panel_type": "PDP"},
+    )
+    r2 = client.post(
+        "/api/v1/ocr/process-image",
+        files={"file": ("hi2.jpg", buf.tobytes(), "image/jpeg")},
+        data={"panel_type": "PDP"},
+    )
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert r1.json()["text_blocks"][0]["bounding_box"] == r2.json()["text_blocks"][0]["bounding_box"]
+    assert MOCK_BLOCKS[0].bounding_box == orig_bb
+    # Advisory prominence warnings active via illumination_prominence passed to analyze_text_blocks
+    assert any("[Advisory]" in w for w in r1.json()["ml_analysis"]["prominence_warnings"])
+
+    # 2. panel_classifier: grayscale input + [x, y, bw, bh] unpacking (offset narrow box -> SIDE_LEFT)
+    gray_2d = np.full((320, 400), 200, dtype=np.uint8)
+    gray_3d = gray_2d[:, :, None]
+    side_blks = [
+        TextBlock(id="s1", text="Store in a cool place", confidence=0.9, bounding_box=BoundingBox(x_min=205, y_min=50, x_max=295, y_max=80)),
+    ]
+    res_2d = classify_package_panel(gray_2d, side_blks, {"surface_bbox_px": [200, 40, 100, 260], "surface_area_ratio": 0.25}, "AUTO")
+    res_3d = classify_package_panel(gray_3d, side_blks, {"surface_bbox_px": [200, 40, 100, 260], "surface_area_ratio": 0.25}, "AUTO")
+    assert res_2d["visual_cues"]["surface_aspect"] == round(100.0 / 260.0, 3)
+    assert res_2d["resolved_panel_type"] == "SIDE_LEFT"
+    assert res_3d["resolved_panel_type"] == "SIDE_LEFT"
+
+    # 3. prominence_analyzer: deep shadow on small statutory block must NOT trigger lowPrintedProminence
+    shadow_img = np.ones((400, 400, 3), dtype=np.uint8) * 235
+    cv2.putText(shadow_img, "HERO", (50, 80), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (10, 10, 10), 3)
+    shadow_img[250:320, 40:260] = (12, 12, 12)
+    shadow_blks = [
+        TextBlock(id="h", text="HERO", confidence=0.98, bounding_box=BoundingBox(x_min=45, y_min=35, x_max=220, y_max=95), estimated_font_height_px=45.0, ml_prediction="OTHER_NOISE", ml_confidence=0.9),
+        TextBlock(id="m", text="MRP Rs. 20", confidence=0.60, bounding_box=BoundingBox(x_min=50, y_min=260, x_max=240, y_max=280), estimated_font_height_px=10.0, ml_prediction="MRP", ml_confidence=0.95),
+    ]
+    prom_shadow = analyze_illumination_prominence(shadow_img, 1.0, shadow_blks, blur_score=150.0)
+    assert prom_shadow["risk_indicators"]["shadowAffected"] is True
+    assert prom_shadow["risk_indicators"]["lowPrintedProminence"] is False
+
+    # 4. view_registration: blur_score == 0.0 preserved; blank different-panel views stay DISTINCT_SURFACE;
+    #    compare_multi_view_lighting deduplicates overlapping clusters
+    reg_blank = register_package_views([
+        {"image_id": "b_pdp", "panel_type": "PDP", "perceptual_hash": "0" * 16, "quality": {"blur_score": 0.0}, "surface_map": {}, "text_blocks": []},
+        {"image_id": "b_back", "panel_type": "BACK", "perceptual_hash": "0" * 16, "quality": {"blur_score": 50.0}, "surface_map": {}, "text_blocks": []},
+    ])
+    assert reg_blank["pairwise_registrations"][0]["relationship"] == "DISTINCT_SURFACE"
+    assert reg_blank["duplicate_view_ids"] == []
+
+    reg_blur0 = register_package_views([
+        {"image_id": "v_zero", "panel_type": "PDP", "perceptual_hash": "ffffffffffffffff", "quality": {"blur_score": 0.0}, "surface_map": {}, "text_blocks": [{"text": "MRP Rs. 50"}]},
+        {"image_id": "v_fifty", "panel_type": "PDP", "perceptual_hash": "ffffffffffffffff", "quality": {"blur_score": 50.0}, "surface_map": {}, "text_blocks": [{"text": "MRP Rs. 50"}]},
+    ])
+    assert reg_blur0["duplicate_view_ids"] == ["v_zero"]
+    assert reg_blur0["correlation_groups"][0]["primary_view_id"] == "v_fifty"
+    assert reg_blur0["multi_view_prominence"]["consistent_lighting_views"] == 2
+    assert len(reg_blur0["multi_view_prominence"]["view_comparisons"]) == 2

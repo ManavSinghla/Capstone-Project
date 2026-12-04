@@ -16,7 +16,7 @@
       "full_system"
     ],
     "annotationsDir": "C:\\LPU\\Capstone Project\\backend\\storage\\uploads\\_benchmarks\\annotations",
-    "totalDurationMs": 111962
+    "totalDurationMs": 77792
   },
   "scopes": {
     "synthetic": {
@@ -40,7 +40,7 @@
         "surfaceCoverageAccuracy": 0.9667,
         "detectabilityPredictionAccuracy": 0.7137,
         "avgCapturesPerInspection": 2.5333,
-        "avgInspectionTimeMs": 474.4,
+        "avgInspectionTimeMs": 319.27,
         "manualReviewRate": 0.8667,
         "duplicateSensitivity": 0.0,
         "glareRobustness": 1.0,
@@ -70,7 +70,7 @@
           "robustnessScore": 0.9861
         }
       },
-      "durationMs": 104731,
+      "durationMs": 71719,
       "ablations": {
         "baseline": {
           "config": "baseline",
@@ -100,7 +100,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.8839,
             "avgCapturesPerInspection": 2.0,
-            "avgInspectionTimeMs": 369.42,
+            "avgInspectionTimeMs": 268.4,
             "manualReviewRate": 0.3333,
             "duplicateSensitivity": 1.0,
             "glareRobustness": 0.3846,
@@ -130,7 +130,7 @@
               "robustnessScore": 0.6889
             }
           },
-          "durationMs": 11084
+          "durationMs": 8053
         },
         "ablation_no_detectability": {
           "config": "ablation_no_detectability",
@@ -160,7 +160,7 @@
             "surfaceCoverageAccuracy": 0.9667,
             "detectabilityPredictionAccuracy": 0.9905,
             "avgCapturesPerInspection": 2.5333,
-            "avgInspectionTimeMs": 472.02,
+            "avgInspectionTimeMs": 346.17,
             "manualReviewRate": 0.8667,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 1.0,
@@ -190,7 +190,7 @@
               "robustnessScore": 0.9861
             }
           },
-          "durationMs": 14162
+          "durationMs": 10386
         },
         "ablation_no_negative_evidence": {
           "config": "ablation_no_negative_evidence",
@@ -220,7 +220,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.6536,
             "avgCapturesPerInspection": 2.1333,
-            "avgInspectionTimeMs": 403.24,
+            "avgInspectionTimeMs": 264.49,
             "manualReviewRate": 0.4,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.3846,
@@ -250,7 +250,7 @@
               "robustnessScore": 0.6889
             }
           },
-          "durationMs": 12099
+          "durationMs": 7936
         },
         "ablation_no_adaptive_capture": {
           "config": "ablation_no_adaptive_capture",
@@ -280,7 +280,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.6619,
             "avgCapturesPerInspection": 2.0,
-            "avgInspectionTimeMs": 369.54,
+            "avgInspectionTimeMs": 244.31,
             "manualReviewRate": 0.9333,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.8846,
@@ -310,7 +310,7 @@
               "robustnessScore": 0.9389
             }
           },
-          "durationMs": 11088
+          "durationMs": 7330
         },
         "ablation_no_local_calibration": {
           "config": "ablation_no_local_calibration",
@@ -340,7 +340,7 @@
             "surfaceCoverageAccuracy": 0.9667,
             "detectabilityPredictionAccuracy": 0.747,
             "avgCapturesPerInspection": 2.6,
-            "avgInspectionTimeMs": 448.39,
+            "avgInspectionTimeMs": 299.27,
             "manualReviewRate": 0.8667,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 1.0,
@@ -370,7 +370,7 @@
               "robustnessScore": 0.9861
             }
           },
-          "durationMs": 13454
+          "durationMs": 8980
         },
         "ablation_no_uncertainty": {
           "config": "ablation_no_uncertainty",
@@ -400,7 +400,7 @@
             "surfaceCoverageAccuracy": 0.9667,
             "detectabilityPredictionAccuracy": 0.7137,
             "avgCapturesPerInspection": 2.5333,
-            "avgInspectionTimeMs": 465.18,
+            "avgInspectionTimeMs": 323.23,
             "manualReviewRate": 0.8667,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 1.0,
@@ -430,7 +430,7 @@
               "robustnessScore": 0.9861
             }
           },
-          "durationMs": 13957
+          "durationMs": 9698
         },
         "ablation_no_correlation_fusion": {
           "config": "ablation_no_correlation_fusion",
@@ -460,7 +460,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.7137,
             "avgCapturesPerInspection": 2.5333,
-            "avgInspectionTimeMs": 488.39,
+            "avgInspectionTimeMs": 325.2,
             "manualReviewRate": 0.8667,
             "duplicateSensitivity": 1.0,
             "glareRobustness": 1.0,
@@ -490,7 +490,7 @@
               "robustnessScore": 0.9861
             }
           },
-          "durationMs": 14653
+          "durationMs": 9757
         },
         "full_system": {
           "config": "full_system",
@@ -520,7 +520,7 @@
             "surfaceCoverageAccuracy": 0.9667,
             "detectabilityPredictionAccuracy": 0.7137,
             "avgCapturesPerInspection": 2.5333,
-            "avgInspectionTimeMs": 474.4,
+            "avgInspectionTimeMs": 319.27,
             "manualReviewRate": 0.8667,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 1.0,
@@ -550,7 +550,7 @@
               "robustnessScore": 0.9861
             }
           },
-          "durationMs": 14234
+          "durationMs": 9579
         }
       },
       "chartsData": {
@@ -595,7 +595,7 @@
         "surfaceCoverageAccuracy": 1.0,
         "detectabilityPredictionAccuracy": 0.9688,
         "avgCapturesPerInspection": 2.375,
-        "avgInspectionTimeMs": 21.48,
+        "avgInspectionTimeMs": 18.64,
         "manualReviewRate": 0.625,
         "duplicateSensitivity": 0.0,
         "glareRobustness": 0.9933,
@@ -627,7 +627,7 @@
           "prominenceTestAccuracy": 0.9874
         }
       },
-      "durationMs": 5205,
+      "durationMs": 4533,
       "ablations": {
         "baseline": {
           "config": "baseline",
@@ -657,7 +657,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.9219,
             "avgCapturesPerInspection": 2.0,
-            "avgInspectionTimeMs": 10.53,
+            "avgInspectionTimeMs": 9.08,
             "manualReviewRate": 0.225,
             "duplicateSensitivity": 1.0,
             "glareRobustness": 0.4198,
@@ -689,7 +689,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 359
+          "durationMs": 300
         },
         "ablation_no_detectability": {
           "config": "ablation_no_detectability",
@@ -719,7 +719,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.9531,
             "avgCapturesPerInspection": 2.375,
-            "avgInspectionTimeMs": 20.45,
+            "avgInspectionTimeMs": 20.53,
             "manualReviewRate": 0.625,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.9933,
@@ -751,7 +751,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 738
+          "durationMs": 740
         },
         "ablation_no_negative_evidence": {
           "config": "ablation_no_negative_evidence",
@@ -781,7 +781,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.9688,
             "avgCapturesPerInspection": 2.125,
-            "avgInspectionTimeMs": 17.87,
+            "avgInspectionTimeMs": 16.09,
             "manualReviewRate": 0.35,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.9933,
@@ -813,7 +813,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 646
+          "durationMs": 575
         },
         "ablation_no_adaptive_capture": {
           "config": "ablation_no_adaptive_capture",
@@ -843,7 +843,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.875,
             "avgCapturesPerInspection": 2.0,
-            "avgInspectionTimeMs": 13.62,
+            "avgInspectionTimeMs": 11.9,
             "manualReviewRate": 0.9,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.9198,
@@ -875,7 +875,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 483
+          "durationMs": 413
         },
         "ablation_no_local_calibration": {
           "config": "ablation_no_local_calibration",
@@ -905,7 +905,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.9688,
             "avgCapturesPerInspection": 2.375,
-            "avgInspectionTimeMs": 21.92,
+            "avgInspectionTimeMs": 18.6,
             "manualReviewRate": 0.625,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.9933,
@@ -937,7 +937,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 797
+          "durationMs": 663
         },
         "ablation_no_uncertainty": {
           "config": "ablation_no_uncertainty",
@@ -967,7 +967,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.9688,
             "avgCapturesPerInspection": 2.375,
-            "avgInspectionTimeMs": 17.52,
+            "avgInspectionTimeMs": 14.54,
             "manualReviewRate": 0.55,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.9933,
@@ -999,7 +999,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 620
+          "durationMs": 501
         },
         "ablation_no_correlation_fusion": {
           "config": "ablation_no_correlation_fusion",
@@ -1029,7 +1029,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.9688,
             "avgCapturesPerInspection": 2.375,
-            "avgInspectionTimeMs": 21.59,
+            "avgInspectionTimeMs": 18.92,
             "manualReviewRate": 0.625,
             "duplicateSensitivity": 1.0,
             "glareRobustness": 0.9933,
@@ -1061,7 +1061,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 783
+          "durationMs": 676
         },
         "full_system": {
           "config": "full_system",
@@ -1091,7 +1091,7 @@
             "surfaceCoverageAccuracy": 1.0,
             "detectabilityPredictionAccuracy": 0.9688,
             "avgCapturesPerInspection": 2.375,
-            "avgInspectionTimeMs": 21.48,
+            "avgInspectionTimeMs": 18.64,
             "manualReviewRate": 0.625,
             "duplicateSensitivity": 0.0,
             "glareRobustness": 0.9933,
@@ -1123,7 +1123,7 @@
               "prominenceTestAccuracy": 0.9874
             }
           },
-          "durationMs": 779
+          "durationMs": 665
         }
       },
       "chartsData": {
@@ -1509,7 +1509,7 @@
       "surfaceCoverageAccuracy": 0.9667,
       "detectabilityPredictionAccuracy": 0.7137,
       "avgCapturesPerInspection": 2.5333,
-      "avgInspectionTimeMs": 474.4,
+      "avgInspectionTimeMs": 319.27,
       "manualReviewRate": 0.8667,
       "duplicateSensitivity": 0.0,
       "glareRobustness": 1.0,
@@ -1539,7 +1539,7 @@
         "robustnessScore": 0.9861
       }
     },
-    "durationMs": 104731,
+    "durationMs": 71719,
     "ablations": {
       "baseline": {
         "config": "baseline",
@@ -1569,7 +1569,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.8839,
           "avgCapturesPerInspection": 2.0,
-          "avgInspectionTimeMs": 369.42,
+          "avgInspectionTimeMs": 268.4,
           "manualReviewRate": 0.3333,
           "duplicateSensitivity": 1.0,
           "glareRobustness": 0.3846,
@@ -1599,7 +1599,7 @@
             "robustnessScore": 0.6889
           }
         },
-        "durationMs": 11084
+        "durationMs": 8053
       },
       "ablation_no_detectability": {
         "config": "ablation_no_detectability",
@@ -1629,7 +1629,7 @@
           "surfaceCoverageAccuracy": 0.9667,
           "detectabilityPredictionAccuracy": 0.9905,
           "avgCapturesPerInspection": 2.5333,
-          "avgInspectionTimeMs": 472.02,
+          "avgInspectionTimeMs": 346.17,
           "manualReviewRate": 0.8667,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 1.0,
@@ -1659,7 +1659,7 @@
             "robustnessScore": 0.9861
           }
         },
-        "durationMs": 14162
+        "durationMs": 10386
       },
       "ablation_no_negative_evidence": {
         "config": "ablation_no_negative_evidence",
@@ -1689,7 +1689,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.6536,
           "avgCapturesPerInspection": 2.1333,
-          "avgInspectionTimeMs": 403.24,
+          "avgInspectionTimeMs": 264.49,
           "manualReviewRate": 0.4,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.3846,
@@ -1719,7 +1719,7 @@
             "robustnessScore": 0.6889
           }
         },
-        "durationMs": 12099
+        "durationMs": 7936
       },
       "ablation_no_adaptive_capture": {
         "config": "ablation_no_adaptive_capture",
@@ -1749,7 +1749,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.6619,
           "avgCapturesPerInspection": 2.0,
-          "avgInspectionTimeMs": 369.54,
+          "avgInspectionTimeMs": 244.31,
           "manualReviewRate": 0.9333,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.8846,
@@ -1779,7 +1779,7 @@
             "robustnessScore": 0.9389
           }
         },
-        "durationMs": 11088
+        "durationMs": 7330
       },
       "ablation_no_local_calibration": {
         "config": "ablation_no_local_calibration",
@@ -1809,7 +1809,7 @@
           "surfaceCoverageAccuracy": 0.9667,
           "detectabilityPredictionAccuracy": 0.747,
           "avgCapturesPerInspection": 2.6,
-          "avgInspectionTimeMs": 448.39,
+          "avgInspectionTimeMs": 299.27,
           "manualReviewRate": 0.8667,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 1.0,
@@ -1839,7 +1839,7 @@
             "robustnessScore": 0.9861
           }
         },
-        "durationMs": 13454
+        "durationMs": 8980
       },
       "ablation_no_uncertainty": {
         "config": "ablation_no_uncertainty",
@@ -1869,7 +1869,7 @@
           "surfaceCoverageAccuracy": 0.9667,
           "detectabilityPredictionAccuracy": 0.7137,
           "avgCapturesPerInspection": 2.5333,
-          "avgInspectionTimeMs": 465.18,
+          "avgInspectionTimeMs": 323.23,
           "manualReviewRate": 0.8667,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 1.0,
@@ -1899,7 +1899,7 @@
             "robustnessScore": 0.9861
           }
         },
-        "durationMs": 13957
+        "durationMs": 9698
       },
       "ablation_no_correlation_fusion": {
         "config": "ablation_no_correlation_fusion",
@@ -1929,7 +1929,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.7137,
           "avgCapturesPerInspection": 2.5333,
-          "avgInspectionTimeMs": 488.39,
+          "avgInspectionTimeMs": 325.2,
           "manualReviewRate": 0.8667,
           "duplicateSensitivity": 1.0,
           "glareRobustness": 1.0,
@@ -1959,7 +1959,7 @@
             "robustnessScore": 0.9861
           }
         },
-        "durationMs": 14653
+        "durationMs": 9757
       },
       "full_system": {
         "config": "full_system",
@@ -1989,7 +1989,7 @@
           "surfaceCoverageAccuracy": 0.9667,
           "detectabilityPredictionAccuracy": 0.7137,
           "avgCapturesPerInspection": 2.5333,
-          "avgInspectionTimeMs": 474.4,
+          "avgInspectionTimeMs": 319.27,
           "manualReviewRate": 0.8667,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 1.0,
@@ -2019,7 +2019,7 @@
             "robustnessScore": 0.9861
           }
         },
-        "durationMs": 14234
+        "durationMs": 9579
       }
     },
     "chartsData": {
@@ -2064,7 +2064,7 @@
       "surfaceCoverageAccuracy": 1.0,
       "detectabilityPredictionAccuracy": 0.9688,
       "avgCapturesPerInspection": 2.375,
-      "avgInspectionTimeMs": 21.48,
+      "avgInspectionTimeMs": 18.64,
       "manualReviewRate": 0.625,
       "duplicateSensitivity": 0.0,
       "glareRobustness": 0.9933,
@@ -2096,7 +2096,7 @@
         "prominenceTestAccuracy": 0.9874
       }
     },
-    "durationMs": 5205,
+    "durationMs": 4533,
     "ablations": {
       "baseline": {
         "config": "baseline",
@@ -2126,7 +2126,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.9219,
           "avgCapturesPerInspection": 2.0,
-          "avgInspectionTimeMs": 10.53,
+          "avgInspectionTimeMs": 9.08,
           "manualReviewRate": 0.225,
           "duplicateSensitivity": 1.0,
           "glareRobustness": 0.4198,
@@ -2158,7 +2158,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 359
+        "durationMs": 300
       },
       "ablation_no_detectability": {
         "config": "ablation_no_detectability",
@@ -2188,7 +2188,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.9531,
           "avgCapturesPerInspection": 2.375,
-          "avgInspectionTimeMs": 20.45,
+          "avgInspectionTimeMs": 20.53,
           "manualReviewRate": 0.625,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.9933,
@@ -2220,7 +2220,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 738
+        "durationMs": 740
       },
       "ablation_no_negative_evidence": {
         "config": "ablation_no_negative_evidence",
@@ -2250,7 +2250,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.9688,
           "avgCapturesPerInspection": 2.125,
-          "avgInspectionTimeMs": 17.87,
+          "avgInspectionTimeMs": 16.09,
           "manualReviewRate": 0.35,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.9933,
@@ -2282,7 +2282,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 646
+        "durationMs": 575
       },
       "ablation_no_adaptive_capture": {
         "config": "ablation_no_adaptive_capture",
@@ -2312,7 +2312,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.875,
           "avgCapturesPerInspection": 2.0,
-          "avgInspectionTimeMs": 13.62,
+          "avgInspectionTimeMs": 11.9,
           "manualReviewRate": 0.9,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.9198,
@@ -2344,7 +2344,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 483
+        "durationMs": 413
       },
       "ablation_no_local_calibration": {
         "config": "ablation_no_local_calibration",
@@ -2374,7 +2374,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.9688,
           "avgCapturesPerInspection": 2.375,
-          "avgInspectionTimeMs": 21.92,
+          "avgInspectionTimeMs": 18.6,
           "manualReviewRate": 0.625,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.9933,
@@ -2406,7 +2406,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 797
+        "durationMs": 663
       },
       "ablation_no_uncertainty": {
         "config": "ablation_no_uncertainty",
@@ -2436,7 +2436,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.9688,
           "avgCapturesPerInspection": 2.375,
-          "avgInspectionTimeMs": 17.52,
+          "avgInspectionTimeMs": 14.54,
           "manualReviewRate": 0.55,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.9933,
@@ -2468,7 +2468,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 620
+        "durationMs": 501
       },
       "ablation_no_correlation_fusion": {
         "config": "ablation_no_correlation_fusion",
@@ -2498,7 +2498,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.9688,
           "avgCapturesPerInspection": 2.375,
-          "avgInspectionTimeMs": 21.59,
+          "avgInspectionTimeMs": 18.92,
           "manualReviewRate": 0.625,
           "duplicateSensitivity": 1.0,
           "glareRobustness": 0.9933,
@@ -2530,7 +2530,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 783
+        "durationMs": 676
       },
       "full_system": {
         "config": "full_system",
@@ -2560,7 +2560,7 @@
           "surfaceCoverageAccuracy": 1.0,
           "detectabilityPredictionAccuracy": 0.9688,
           "avgCapturesPerInspection": 2.375,
-          "avgInspectionTimeMs": 21.48,
+          "avgInspectionTimeMs": 18.64,
           "manualReviewRate": 0.625,
           "duplicateSensitivity": 0.0,
           "glareRobustness": 0.9933,
@@ -2592,7 +2592,7 @@
             "prominenceTestAccuracy": 0.9874
           }
         },
-        "durationMs": 779
+        "durationMs": 665
       }
     },
     "chartsData": {

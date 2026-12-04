@@ -6,6 +6,7 @@ import {
   getBenchmarkExportUrl,
 } from '../services/api';
 import { ShieldCheck, XCircle, AlertTriangle, FileText } from './Icons';
+import { trapDialogFocusKeyDown } from '../services/clientComplianceEngine';
 
 const DATASET_SCOPES = [
   { id: 'SIMULATED', label: 'Simulated Multi-View' },
@@ -45,6 +46,8 @@ export default function ResearchBenchmarkModal({ isOpen, onClose }) {
   const [error, setError] = useState(null);
 
   const closeBtnRef = useRef(null);
+  const dialogRef = useRef(null);
+  const previousFocusRef = useRef(null);
 
   const loadExperiments = useCallback(async () => {
     setLoading(true);
@@ -65,13 +68,17 @@ export default function ResearchBenchmarkModal({ isOpen, onClose }) {
 
   useEffect(() => {
     if (!isOpen) return undefined;
+    previousFocusRef.current = document.activeElement;
     loadExperiments();
     closeBtnRef.current?.focus();
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
+    const onKeyDown = (e) => trapDialogFocusKeyDown(e, dialogRef.current, onClose);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
   }, [isOpen, onClose, loadExperiments]);
 
   if (!isOpen) return null;
@@ -175,7 +182,10 @@ export default function ResearchBenchmarkModal({ isOpen, onClose }) {
       aria-modal="true"
       aria-label="Research Benchmarking and Ablation Dashboard"
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div
+        ref={dialogRef}
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2.5">
@@ -396,12 +406,24 @@ export default function ResearchBenchmarkModal({ isOpen, onClose }) {
                     return (
                       <tr
                         key={cfg.id}
-                        onClick={() => row && setSelectedExpId(row.id)}
-                        className={`${row ? 'cursor-pointer hover:bg-blue-50/50' : 'opacity-60'} ${
+                        className={`${row ? 'hover:bg-blue-50/50' : 'opacity-60'} ${
                           isSelected ? 'bg-blue-50' : ''
                         }`}
                       >
-                        <td className="py-2 px-3 font-mono font-semibold text-slate-800">{cfg.id}</td>
+                        <td className="py-2 px-3 font-mono font-semibold text-slate-800">
+                          {row ? (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedExpId(row.id)}
+                              aria-pressed={Boolean(isSelected)}
+                              className="text-left font-mono font-semibold text-blue-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded cursor-pointer"
+                            >
+                              {cfg.id}
+                            </button>
+                          ) : (
+                            cfg.id
+                          )}
+                        </td>
                         <td className="py-2 px-2 text-right">{row ? row.sampleCount : '—'}</td>
                         <td className="py-2 px-2 text-right font-bold text-blue-700">{fmtPct(m.extractionF1)}</td>
                         <td className="py-2 px-2 text-right">{fmtPct(m.falseNonComplianceRate)}</td>

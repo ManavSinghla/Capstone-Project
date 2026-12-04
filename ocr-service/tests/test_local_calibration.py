@@ -21,7 +21,7 @@ from app.preprocessing.local_calibrator import (
     rectify_surface_if_applicable,
 )
 from app.preprocessing.quality_checker import compute_region_telemetry
-from app.schemas.ocr_schemas import BoundingBox, TextBlock
+from app.schemas.ocr_schemas import BoundingBox, CalibrateRectifyResponse, TextBlock
 
 
 def _make_tilted_aruco_scene() -> np.ndarray:
@@ -249,6 +249,8 @@ def test_calibrate_and_rectify_endpoint():
     raw_preview = base64.b64decode(body["rectified_preview_b64"])
     decoded = cv2.imdecode(np.frombuffer(raw_preview, dtype=np.uint8), cv2.IMREAD_COLOR)
     assert decoded is not None and decoded.shape[0] > 32
+    validated = CalibrateRectifyResponse.model_validate(body)
+    assert validated.rectified_preview_b64 == body["rectified_preview_b64"]
 
     # OTHER shape fallback via endpoint
     resp_other = client.post(

@@ -38,8 +38,16 @@ RE_BOTTOM_STAMP = re.compile(
 
 def _compute_visual_cues(scaled_image: np.ndarray, surface_summary: dict[str, Any]) -> dict[str, float]:
     h, w = scaled_image.shape[:2]
-    gray = cv2.cvtColor(scaled_image, cv2.COLOR_BGR2GRAY)
-    hsv = cv2.cvtColor(scaled_image, cv2.COLOR_BGR2HSV)
+    if scaled_image.ndim == 2:
+        gray = scaled_image
+        bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    elif scaled_image.shape[2] == 1:
+        gray = scaled_image[:, :, 0]
+        bgr = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    else:
+        bgr = scaled_image[:, :, :3]
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
 
     sat_mean = float(np.mean(hsv[:, :, 1])) / 255.0
     val_std = float(np.std(gray)) / 128.0
@@ -51,8 +59,8 @@ def _compute_visual_cues(scaled_image: np.ndarray, surface_summary: dict[str, An
     barcode_score = float(np.mean(stripe_diff > 35.0))
 
     bbox = surface_summary.get("surface_bbox_px") or [0, 0, w, h]
-    bw = max(1, int(bbox[2]) - int(bbox[0]))
-    bh = max(1, int(bbox[3]) - int(bbox[1]))
+    bw = max(1, int(bbox[2]))
+    bh = max(1, int(bbox[3]))
     surface_aspect = float(bw) / float(bh)
     area_ratio = float(surface_summary.get("surface_area_ratio") or 1.0)
 

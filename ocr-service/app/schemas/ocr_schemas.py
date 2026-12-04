@@ -266,3 +266,4 @@ class CalibrateRectifyResponse(BaseModel):
     region_telemetry: list[RegionTelemetry] = []
     rectified_image_dimensions: Optional[dict[str, int]] = None
     rectification_applied: bool = False
+    rectified_preview_b64: Optional[str] = None

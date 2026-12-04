@@ -152,8 +152,10 @@ function buildObservationUncertainty(obs) {
   const conf = clamp(Number(obs.confidence ?? 0.9), 0.1, 1.0);
   const uSeg = 0.04 + 0.08 * (1.0 - conf);
   const curv = clamp(Number(obs.curvatureScore ?? 0), 0, 1);
-  const skew = Math.min(60, Math.abs(Number(obs.perspectiveSkewDeg ?? 0)));
-  const distRes = Math.max(0, Number(obs.distortionResidualPx ?? 0));
+  const rawSkew = Number(obs.perspectiveSkewDeg ?? 0);
+  const skew = clamp(Number.isFinite(rawSkew) ? Math.abs(rawSkew) : 0, 0, 60);
+  const rawDistRes = Number(obs.distortionResidualPx ?? 0);
+  const distRes = Number.isFinite(rawDistRes) ? Math.max(0, rawDistRes) : 0;
   const uGeom = 0.015 + 0.06 * curv + 0.04 * (skew / 60) + Math.min(0.05, distRes / 100);
   const blurScore = Number(obs.blurScore ?? 120);
   const uBlur = clamp((110 - blurScore) / 110, 0, 1) * 0.06;

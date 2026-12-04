@@ -19,6 +19,7 @@ import {
   computeUncertaintyBarGeometry,
   classifyComplianceEvidenceTier,
   summarizeProminenceRisks,
+  trapDialogFocusKeyDown,
   NEGATIVE_EVIDENCE_META,
   SESSION_STATUS_META,
   PIPELINE_STEPS_15,
@@ -154,13 +155,60 @@ describe('Research UI State Adapters & API Auth Propagation', () => {
     assert.ok(compliant.lowerPct > compliant.thresholdPct);
   });
 
-  test('supports PackageShape OTHER safely without fabricating dimensions', () => {
+  test('supports PackageShape OTHER safely without fabricating dimensions and rejects pdpAreaSqCm <= 0', () => {
     assert.equal(validateDimensionsClient('OTHER', {}), null);
     assert.equal(calculateClientPdpArea('OTHER', {}), null);
     assert.equal(calculateClientPdpArea('OTHER', { pdpAreaSqCm: 120.5 }), 120.5);
     assert.equal(calculateClientPdpArea('OTHER', { height_cm: 10, width_cm: 12 }), 120);
+    assert.ok(validateDimensionsClient('OTHER', { pdpAreaSqCm: 0 })?.includes('positive'));
+    assert.ok(validateDimensionsClient('OTHER', { pdpAreaSqCm: -5 })?.includes('positive'));
     assert.ok(validateDimensionsClient('OTHER', { height_cm: -2 })?.includes('non-negative'));
     assert.ok(validateDimensionsClient('RECTANGULAR', { height_cm: 10, width_cm: 0 }));
+  });
+
+  test('trapDialogFocusKeyDown closes on Escape and wraps Tab/Shift+Tab focus within dialog', () => {
+    let closed = false;
+    let prevented = false;
+    trapDialogFocusKeyDown(
+      { key: 'Escape', preventDefault: () => { prevented = true; } },
+      null,
+      () => { closed = true; }
+    );
+    assert.equal(closed, true);
+    assert.equal(prevented, true);
+
+    const focused = [];
+    const firstBtn = { offsetParent: {}, focus: () => focused.push('first') };
+    const lastBtn = { offsetParent: {}, focus: () => focused.push('last') };
+    const mockDialog = {
+      querySelectorAll: () => [firstBtn, lastBtn],
+      contains: (el) => el === firstBtn || el === lastBtn,
+    };
+
+    const origDocument = globalThis.document;
+    globalThis.document = { activeElement: lastBtn };
+    try {
+      let tabPrevented = false;
+      trapDialogFocusKeyDown(
+        { key: 'Tab', shiftKey: false, preventDefault: () => { tabPrevented = true; } },
+        mockDialog,
+        () => {}
+      );
+      assert.equal(tabPrevented, true);
+      assert.deepEqual(focused, ['first']);
+
+      globalThis.document = { activeElement: firstBtn };
+      let shiftTabPrevented = false;
+      trapDialogFocusKeyDown(
+        { key: 'Tab', shiftKey: true, preventDefault: () => { shiftTabPrevented = true; } },
+        mockDialog,
+        () => {}
+      );
+      assert.equal(shiftTabPrevented, true);
+      assert.deepEqual(focused, ['first', 'last']);
+    } finally {
+      globalThis.document = origDocument;
+    }
   });
 
   test('classifies verified vs estimated vs uncertain compliance evidence tiers accurately', () => {

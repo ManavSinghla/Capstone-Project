@@ -287,10 +287,11 @@ export default function HITLDeclarationEditor({
           <div className="space-y-2 mt-2">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="sm:col-span-2">
-                <label className="block text-[10px] text-slate-500 mb-0.5">
+                <label htmlFor="hitl-mfg-name" className="block text-[10px] text-slate-500 mb-0.5">
                   Entity / Company Name:
                 </label>
                 <input
+                  id="hitl-mfg-name"
                   type="text"
                   value={val.name || ''}
                   onChange={(e) =>
@@ -304,10 +305,11 @@ export default function HITLDeclarationEditor({
                 />
               </div>
               <div>
-                <label className="block text-[10px] text-slate-500 mb-0.5">
+                <label htmlFor="hitl-mfg-role" className="block text-[10px] text-slate-500 mb-0.5">
                   Declared Role:
                 </label>
                 <select
+                  id="hitl-mfg-role"
                   aria-label="Manufacturer or importer role"
                   value={val.role || 'manufacturer'}
                   onChange={(e) =>
@@ -326,10 +328,11 @@ export default function HITLDeclarationEditor({
               </div>
             </div>
             <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label htmlFor="hitl-mfg-address" className="block text-[10px] text-slate-500 mb-0.5">
                 Complete Postal Address:
               </label>
               <textarea
+                id="hitl-mfg-address"
                 rows="2"
                 value={val.address || ''}
                 onChange={(e) =>
@@ -419,10 +422,11 @@ export default function HITLDeclarationEditor({
         return (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
             <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label htmlFor="hitl-care-phone" className="block text-[10px] text-slate-500 mb-0.5">
                 Helpline / Mobile:
               </label>
               <input
+                id="hitl-care-phone"
                 type="text"
                 value={val.phone || ''}
                 onChange={(e) =>
@@ -436,10 +440,11 @@ export default function HITLDeclarationEditor({
               />
             </div>
             <div>
-              <label className="block text-[10px] text-slate-500 mb-0.5">
+              <label htmlFor="hitl-care-email" className="block text-[10px] text-slate-500 mb-0.5">
                 Support Email:
               </label>
               <input
+                id="hitl-care-email"
                 type="email"
                 value={val.email || ''}
                 onChange={(e) =>

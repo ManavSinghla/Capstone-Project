@@ -1,11 +1,29 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { fetchMlMetrics } from '../services/api';
 import { ShieldCheck, XCircle, AlertTriangle } from './Icons';
+import { trapDialogFocusKeyDown } from '../services/clientComplianceEngine';
 
 export default function MLBenchmarkModal({ isOpen, onClose }) {
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const dialogRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const previousFocusRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    previousFocusRef.current = document.activeElement;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e) => trapDialogFocusKeyDown(e, dialogRef.current, onClose);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen || metrics) return;
@@ -31,7 +49,10 @@ export default function MLBenchmarkModal({ isOpen, onClose }) {
       aria-modal="true"
       aria-label="Trained ML Models & Dataset Benchmarks"
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div
+        ref={dialogRef}
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+      >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center">
@@ -47,9 +68,10 @@ export default function MLBenchmarkModal({ isOpen, onClose }) {
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="text-slate-500 hover:text-slate-800 p-1 rounded-lg hover:bg-slate-200/60 cursor-pointer"
+            className="text-slate-500 hover:text-slate-800 p-1 rounded-lg hover:bg-slate-200/60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             aria-label="Close modal"
           >
             <XCircle className="w-5 h-5" />
@@ -62,7 +84,7 @@ export default function MLBenchmarkModal({ isOpen, onClose }) {
           )}
 
           {error && (
-            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">{error}</div>
+            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">{error}</div>
           )}
 
           {metrics && (

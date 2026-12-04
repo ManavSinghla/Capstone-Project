@@ -189,6 +189,36 @@ describe('Feature 5 — Multi-View Measurement Uncertainty & Rule 7 Interval Dec
     assert.equal(pointInterval.upperBoundMm, 2.5);
     assert.equal(evaluateIntervalVerdict(pointInterval, 2.5), RuleStatus.COMPLIANT);
   });
+
+  test('guards malformed non-numeric perspectiveSkewDeg and distortionResidualPx against NaN propagation', () => {
+    const interval = computeFieldMeasurementInterval({
+      fieldType: 'mrp',
+      observations: [
+        {
+          imageId: 'v-malformed',
+          panelType: 'PDP',
+          isValid: true,
+          calibrationMethod: 'PLANAR_HOMOGRAPHY',
+          heightPx: 60,
+          pxPerMm: 20,
+          uCal: 0.06,
+          confidence: 0.95,
+          perspectiveSkewDeg: 'not-a-number',
+          distortionResidualPx: 'invalid',
+        },
+      ],
+      requiredMinMm: 2.5,
+      inspectionId: 'insp-malformed-geom',
+    });
+
+    assert.equal(interval.isValid, true);
+    assert.ok(Number.isFinite(interval.estimatedMm));
+    assert.ok(Number.isFinite(interval.lowerBoundMm));
+    assert.ok(Number.isFinite(interval.upperBoundMm));
+    assert.ok(Number.isFinite(interval.uncertaintyMm));
+    assert.ok(interval.lowerBoundMm > 0 && interval.lowerBoundMm <= interval.estimatedMm);
+    assert.ok(interval.estimatedMm <= interval.upperBoundMm);
+  });
 });
 
 describe('Feature 6 — Correlation-Aware Multi-View Fusion & Conflict Retention', () => {

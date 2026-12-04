@@ -306,7 +306,7 @@ export default function ImageUploader({
                 <input
                   id="dim-other-pdp"
                   type="number"
-                  min="0"
+                  min="0.01"
                   step="0.5"
                   placeholder="Optional"
                   value={dimensions.pdpAreaSqCm ?? ''}

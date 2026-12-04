@@ -28,7 +28,11 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
-from app.ml.inference import analyze_text_blocks, get_evaluation_report
+from app.ml.inference import (
+    analyze_text_blocks,
+    get_evaluation_report,
+    predict_declaration_class,
+)
 from app.preprocessing.font_calibrator import calibrate_and_measure_fonts
 from app.preprocessing.image_cleaner import preprocess_color_ocr, resize_if_needed
 from app.preprocessing.local_calibrator import (
@@ -130,15 +134,24 @@ async def process_image(
     is_mock = isinstance(engine, MockOCREngine) or bool(getattr(request.app.state, "is_mock", False))
 
     def _rescale_blocks(blocks_list, factor: float):
-        if factor != 1.0 and factor > 0:
-            inv = 1.0 / factor
-            for blk in blocks_list:
-                blk.bounding_box.x_min = int(round(blk.bounding_box.x_min * inv))
-                blk.bounding_box.y_min = int(round(blk.bounding_box.y_min * inv))
-                blk.bounding_box.x_max = int(round(blk.bounding_box.x_max * inv))
-                blk.bounding_box.y_max = int(round(blk.bounding_box.y_max * inv))
-                if blk.estimated_font_height_px:
-                    blk.estimated_font_height_px = round(blk.estimated_font_height_px * inv, 1)
+        if not blocks_list:
+            return []
+        if factor == 1.0 or factor <= 0:
+            return [blk.model_copy(deep=True) for blk in blocks_list]
+        inv = 1.0 / factor
+        rescaled = []
+        for blk in blocks_list:
+            bb = blk.bounding_box.model_copy(update={
+                "x_min": int(round(blk.bounding_box.x_min * inv)),
+                "y_min": int(round(blk.bounding_box.y_min * inv)),
+                "x_max": int(round(blk.bounding_box.x_max * inv)),
+                "y_max": int(round(blk.bounding_box.y_max * inv)),
+            })
+            upd: dict = {"bounding_box": bb}
+            if blk.estimated_font_height_px:
+                upd["estimated_font_height_px"] = round(blk.estimated_font_height_px * inv, 1)
+            rescaled.append(blk.model_copy(update=upd))
+        return rescaled
 
     def _bbox_iou(a, b) -> float:
         ix1 = max(a.x_min, b.x_min)
@@ -156,14 +169,12 @@ async def process_image(
 
     # OCR extraction via injected engine (never fall back silently on failure)
     try:
-        text_blocks = engine.extract(processed)
-        _rescale_blocks(text_blocks, up_scale)
+        text_blocks = _rescale_blocks(engine.extract(processed), up_scale)
 
         # Adaptive high-contrast upscale fallback if real OCR extracted sparse blocks (< 5)
         if not is_mock and not enhance_resolution and len(text_blocks) < 5:
             fallback_proc, fb_up = preprocess_color_ocr(scaled_image, enhance_resolution=True)
-            extra_blocks = engine.extract(fallback_proc)
-            _rescale_blocks(extra_blocks, fb_up)
+            extra_blocks = _rescale_blocks(engine.extract(fallback_proc), fb_up)
             for cand in extra_blocks:
                 if not any(_bbox_iou(cand.bounding_box, ex.bounding_box) >= 0.4 for ex in text_blocks):
                     text_blocks.append(cand)
@@ -182,7 +193,7 @@ async def process_image(
         text_blocks.sort(key=lambda b: (b.bounding_box.y_min // 14, b.bounding_box.x_min))
 
     # Remap bounding box coordinates back to original unscaled image dimensions
-    _rescale_blocks(text_blocks, scale)
+    text_blocks = _rescale_blocks(text_blocks, scale)
 
     # Run local geometric calibration (ArUco homography, planar quad homography, cylindrical, or uncalibrated)
     local_cal = calibrate_local_geometry(
@@ -194,42 +205,53 @@ async def process_image(
         reference_marker_mm=reference_marker_mm,
     )
 
-    # Run trained ML declaration classifier & advisory prominence scorer
-    enrichments, ml_summary = analyze_text_blocks(
-        text_blocks=text_blocks,
-        image_width=w,
-        image_height=h,
-        blur_score=quality["blur_score"],
-        glare_percentage=quality.get("glare_percentage") or 0.0,
-        local_calibration=local_cal,
-    )
-    enriched_blocks = [
-        b.model_copy(update=enrich) for b, enrich in zip(text_blocks, enrichments)
+    # Pre-classify semantic declaration fields so statutory font calibration and illumination
+    # prominence can evaluate statutory blocks before final ML prominence enrichment
+    classified_blocks = [
+        b.model_copy(update={
+            "ml_prediction": pred["predicted_field"],
+            "ml_confidence": pred["ml_confidence"],
+        })
+        for b, pred in ((b, predict_declaration_class(b.text)) for b in text_blocks)
     ]
 
     # Calibrate physical scale & measure glyph height in mm using local scale grid
     font_updates, font_summary = calibrate_and_measure_fonts(
         scaled_image=scaled_image,
         scale_factor=scale,
-        text_blocks=enriched_blocks,
+        text_blocks=classified_blocks,
         package_height_cm=package_height_cm,
         package_width_cm=package_width_cm,
         package_shape=package_shape,
         reference_marker_mm=reference_marker_mm,
         local_calibration=local_cal,
     )
-    enriched_blocks = [
-        b.model_copy(update=upd) for b, upd in zip(enriched_blocks, font_updates)
+    font_blocks = [
+        b.model_copy(update=upd) for b, upd in zip(classified_blocks, font_updates)
     ]
 
     # Lighting-invariant visual prominence & 6 separated risk indicators (advisoryOnly)
     illum_prominence = analyze_illumination_prominence(
         scaled_image=scaled_image,
         scale_factor=scale,
-        text_blocks=enriched_blocks,
+        text_blocks=font_blocks,
         local_calibration=local_cal,
         blur_score=quality["blur_score"],
     )
+
+    # Run trained ML declaration classifier & advisory prominence scorer with illumination context
+    enrichments, ml_summary = analyze_text_blocks(
+        text_blocks=font_blocks,
+        image_width=w,
+        image_height=h,
+        blur_score=quality["blur_score"],
+        glare_percentage=quality.get("glare_percentage") or 0.0,
+        illumination_prominence=illum_prominence,
+        local_calibration=local_cal,
+    )
+    enriched_blocks = [
+        b.model_copy(update=enrich) for b, enrich in zip(font_blocks, enrichments)
+    ]
 
     # Map package surface geometry, curvature, ORB fingerprint & normalized (u, v) coordinates
     contour_hint = (

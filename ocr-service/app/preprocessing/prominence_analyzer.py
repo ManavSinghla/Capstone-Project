@@ -157,7 +157,7 @@ def analyze_illumination_prominence(
         shadow_flag = b_shadow > 0.20
         # Low printed prominence only flagged when NOT severely masked by glare/shadow
         low_printed_flag = (norm_contrast < 0.22 and not glare_flag and not shadow_flag) or (
-            is_statutory and rel_prom < 0.28 and norm_contrast < 0.35 and not glare_flag
+            is_statutory and rel_prom < 0.28 and norm_contrast < 0.35 and not glare_flag and not shadow_flag
         )
         insuff_height_flag = bool(
             is_statutory and measured_mm is not None and float(measured_mm) < nominal_min_char_mm

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle, AlertCircle, RefreshCw, XCircle } from './Icons';
 import { analyzeFramePose } from '../utils/poseAnalyzer';
+import { trapDialogFocusKeyDown } from '../services/clientComplianceEngine';
 
 const ANALYSIS_W = 160;
 const ANALYSIS_H = 120;
@@ -26,6 +27,9 @@ export default function PoseCameraModal({
   const lastCapturedSigRef = useRef(null);
   const lastCaptureAtRef = useRef(0);
   const holdStartRef = useRef(null);
+  const dialogRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const previousFocusRef = useRef(null);
 
   const [facingMode, setFacingMode] = useState('environment');
   const [autoCapture, setAutoCapture] = useState(true);
@@ -117,6 +121,20 @@ export default function PoseCameraModal({
       );
     }
   }, [stopCamera]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    previousFocusRef.current = document.activeElement;
+    closeBtnRef.current?.focus();
+    const onKeyDown = (e) => trapDialogFocusKeyDown(e, dialogRef.current, onClose);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -241,7 +259,10 @@ export default function PoseCameraModal({
       aria-modal="true"
       aria-label="Live Pose-Guided Camera Capture"
     >
-      <div className="bg-slate-900 text-white rounded-2xl border border-slate-700 w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[94vh]">
+      <div
+        ref={dialogRef}
+        className="bg-slate-900 text-white rounded-2xl border border-slate-700 w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[94vh]"
+      >
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900">
           <div className="flex items-center gap-2">
@@ -282,10 +303,11 @@ export default function PoseCameraModal({
             </button>
 
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={onClose}
               aria-label="Close camera"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
             >
               <XCircle className="w-5 h-5" />
             </button>
@@ -340,7 +362,7 @@ export default function PoseCameraModal({
         {/* Live Video + Pose HUD */}
         <div className="relative bg-black flex-1 min-h-[280px] sm:min-h-[380px] flex items-center justify-center overflow-hidden">
           {cameraError ? (
-            <div className="p-6 max-w-md text-center flex flex-col items-center gap-3">
+            <div role="alert" className="p-6 max-w-md text-center flex flex-col items-center gap-3">
               <AlertCircle className="w-10 h-10 text-rose-400" />
               <p className="text-xs sm:text-sm text-rose-200">{cameraError}</p>
               <button

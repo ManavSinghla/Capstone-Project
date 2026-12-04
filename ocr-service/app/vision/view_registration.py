@@ -156,8 +156,24 @@ def compare_two_views(view_a: dict[str, Any], view_b: dict[str, Any]) -> dict[st
         4,
     )
 
-    is_phash_dup = phash_dist is not None and phash_dist <= 6 and (
-        text_sim >= 0.35 or inliers >= 6 or bbox_iou >= 0.45 or (not texts_a and not texts_b)
+    panel_a = str(view_a.get("panel_type") or "PDP").strip().upper()
+    panel_b = str(view_b.get("panel_type") or "BACK").strip().upper()
+    blank_different_panels = (
+        panel_a != panel_b
+        and good_matches == 0
+        and not texts_a
+        and not texts_b
+    )
+    is_phash_dup = (
+        not blank_different_panels
+        and phash_dist is not None
+        and phash_dist <= 6
+        and (
+            text_sim >= 0.35
+            or inliers >= 6
+            or bbox_iou >= 0.45
+            or (not texts_a and not texts_b and panel_a == panel_b)
+        )
     )
     if (
         combined_overlap >= 0.55
@@ -187,6 +203,14 @@ def compare_two_views(view_a: dict[str, Any], view_b: dict[str, Any]) -> dict[st
         "viewpoint_similarity": viewpoint_similarity,
         "relationship": relation,
     }
+
+
+def _extract_blur_score(view: dict[str, Any]) -> float:
+    qual = view.get("quality") or {}
+    val = qual.get("blur_score")
+    if val is None:
+        val = view.get("blur_score")
+    return float(val) if val is not None else 100.0
 
 
 def _cluster_correlation_groups(
@@ -232,7 +256,7 @@ def _cluster_correlation_groups(
         components.setdefault(root, []).append(vid)
 
     blur_map = {
-        str(v.get("image_id") or f"view_{idx}"): float((v.get("quality") or {}).get("blur_score") or v.get("blur_score") or 100.0)
+        str(v.get("image_id") or f"view_{idx}"): _extract_blur_score(v)
         for idx, v in enumerate(views)
     }
 
@@ -327,20 +351,35 @@ def compare_multi_view_lighting(
     glare_artifacts: set[str] = set()
     shadow_artifacts: set[str] = set()
     low_printed_blocks: list[dict[str, Any]] = []
-    comparisons: list[dict[str, Any]] = []
-    consistent_count = 0
+    seen_low_printed_keys: set[tuple[str, Optional[str]]] = set()
+    comparisons_by_id: dict[str, dict[str, Any]] = {}
+    consistent_view_ids: set[str] = set()
+    seen_pairs: set[tuple[str, str]] = set()
 
     for members in clusters:
         stats_list = [view_stats[m] for m in members if m in view_stats]
         if len(stats_list) < 2:
             continue
+
+        # Deduplicate overlapping clusters by sorted pair (id_a, id_b)
+        cluster_pairs = [
+            (min(stats_list[i]["image_id"], stats_list[j]["image_id"]), max(stats_list[i]["image_id"], stats_list[j]["image_id"]))
+            for i in range(len(stats_list))
+            for j in range(i + 1, len(stats_list))
+        ]
+        new_pairs = [p for p in cluster_pairs if p not in seen_pairs]
+        if not new_pairs:
+            continue
+        seen_pairs.update(new_pairs)
+
         min_glare = min(s["glare_percentage"] for s in stats_list)
         min_shadow = min(s["shadow_percentage"] for s in stats_list)
         max_contrast = max(s["mean_local_contrast"] for s in stats_list)
 
         clean_views = [s for s in stats_list if s["glare_percentage"] <= 10.0 and s["shadow_percentage"] <= 12.0]
         if len(clean_views) >= 2:
-            consistent_count += len(clean_views)
+            for c_view in clean_views:
+                consistent_view_ids.add(c_view["image_id"])
 
         for s in stats_list:
             is_glare_art = s["glare_percentage"] > 12.0 and min_glare <= 8.0
@@ -350,27 +389,33 @@ def compare_multi_view_lighting(
             if is_shadow_art:
                 shadow_artifacts.add(s["image_id"])
 
-            comparisons.append({
-                "image_id": s["image_id"],
-                "panel_type": s["panel_type"],
-                "glare_percentage": s["glare_percentage"],
-                "shadow_percentage": s["shadow_percentage"],
-                "mean_local_contrast": s["mean_local_contrast"],
-                "classification": (
-                    "CAPTURE_GLARE_ARTIFACT" if is_glare_art
-                    else ("CAPTURE_SHADOW_ARTIFACT" if is_shadow_art else "CONSISTENT_LIGHTING")
-                ),
-            })
+            classification = (
+                "CAPTURE_GLARE_ARTIFACT" if is_glare_art
+                else ("CAPTURE_SHADOW_ARTIFACT" if is_shadow_art else "CONSISTENT_LIGHTING")
+            )
+            prev = comparisons_by_id.get(s["image_id"])
+            if prev is None or prev["classification"] == "CONSISTENT_LIGHTING":
+                comparisons_by_id[s["image_id"]] = {
+                    "image_id": s["image_id"],
+                    "panel_type": s["panel_type"],
+                    "glare_percentage": s["glare_percentage"],
+                    "shadow_percentage": s["shadow_percentage"],
+                    "mean_local_contrast": s["mean_local_contrast"],
+                    "classification": classification,
+                }
 
         # If all clean views still show low printed contrast on statutory blocks -> genuine low printed prominence
         if len(clean_views) >= 2 and max_contrast < 0.25:
-            low_printed_blocks.append({
-                "panel_type": stats_list[0]["panel_type"],
-                "supporting_views": [c["image_id"] for c in clean_views],
-                "max_observed_contrast": round(max_contrast, 4),
-                "advisory_only": True,
-                "reason": "Consistent low normalized contrast across multiple clean-lighting views.",
-            })
+            lp_key = (stats_list[0]["panel_type"], None)
+            if lp_key not in seen_low_printed_keys:
+                seen_low_printed_keys.add(lp_key)
+                low_printed_blocks.append({
+                    "panel_type": stats_list[0]["panel_type"],
+                    "supporting_views": [c["image_id"] for c in clean_views],
+                    "max_observed_contrast": round(max_contrast, 4),
+                    "advisory_only": True,
+                    "reason": "Consistent low normalized contrast across multiple clean-lighting views.",
+                })
         else:
             # Also check block-level consistent low contrast across clean views
             field_contrasts: dict[str, list[float]] = {}
@@ -381,16 +426,20 @@ def compare_multi_view_lighting(
                         field_contrasts.setdefault(str(pred), []).append(float(blk.get("local_contrast") or 0.5))
             for pred, c_vals in field_contrasts.items():
                 if len(c_vals) >= 2 and max(c_vals) < 0.24:
-                    low_printed_blocks.append({
-                        "predicted_field": pred,
-                        "panel_type": stats_list[0]["panel_type"],
-                        "supporting_views": [c["image_id"] for c in clean_views],
-                        "max_observed_contrast": round(max(c_vals), 4),
-                        "advisory_only": True,
-                        "reason": f"{pred} exhibits consistently low illumination-normalized contrast across {len(c_vals)} clean views.",
-                    })
+                    lp_key = (stats_list[0]["panel_type"], str(pred))
+                    if lp_key not in seen_low_printed_keys:
+                        seen_low_printed_keys.add(lp_key)
+                        low_printed_blocks.append({
+                            "predicted_field": pred,
+                            "panel_type": stats_list[0]["panel_type"],
+                            "supporting_views": [c["image_id"] for c in clean_views],
+                            "max_observed_contrast": round(max(c_vals), 4),
+                            "advisory_only": True,
+                            "reason": f"{pred} exhibits consistently low illumination-normalized contrast across {len(c_vals)} clean views.",
+                        })
 
     # If only 1 view per panel, still report clean consistent views count
+    consistent_count = len(consistent_view_ids)
     if consistent_count == 0:
         consistent_count = sum(
             1 for s in view_stats.values()
@@ -402,7 +451,7 @@ def compare_multi_view_lighting(
         "glare_artifact_views": sorted(glare_artifacts),
         "shadow_artifact_views": sorted(shadow_artifacts),
         "low_printed_prominence_blocks": low_printed_blocks,
-        "view_comparisons": comparisons,
+        "view_comparisons": list(comparisons_by_id.values()),
         "advisory_only": True,
     }
 
@@ -445,8 +494,8 @@ def register_package_views(views: list[dict[str, Any]]) -> dict[str, Any]:
             if rel["relationship"] == "SAME_SURFACE_DUPLICATE":
                 vid_i = str(views[i].get("image_id") or "")
                 vid_j = str(views[j].get("image_id") or "")
-                blur_i = float((views[i].get("quality") or {}).get("blur_score") or views[i].get("blur_score") or 100.0)
-                blur_j = float((views[j].get("quality") or {}).get("blur_score") or views[j].get("blur_score") or 100.0)
+                blur_i = _extract_blur_score(views[i])
+                blur_j = _extract_blur_score(views[j])
                 dup = vid_j if blur_i >= blur_j else vid_i
                 duplicate_ids.add(dup)
 

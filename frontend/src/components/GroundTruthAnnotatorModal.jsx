@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { listAnnotations, createAnnotation, deleteAnnotation } from '../services/api';
-import { STATUTORY_DECLARATION_FIELDS, DECLARATION_LABELS } from '../services/clientComplianceEngine';
+import { STATUTORY_DECLARATION_FIELDS, DECLARATION_LABELS, trapDialogFocusKeyDown } from '../services/clientComplianceEngine';
 import { Tag, XCircle, AlertTriangle, CheckCircle } from './Icons';
 
 async function computeFileSha256Hex(file) {
@@ -47,6 +47,8 @@ export default function GroundTruthAnnotatorModal({ isOpen, onClose }) {
   const [notes, setNotes] = useState('');
 
   const closeBtnRef = useRef(null);
+  const dialogRef = useRef(null);
+  const previousFocusRef = useRef(null);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -63,13 +65,17 @@ export default function GroundTruthAnnotatorModal({ isOpen, onClose }) {
 
   useEffect(() => {
     if (!isOpen) return undefined;
+    previousFocusRef.current = document.activeElement;
     loadList();
     closeBtnRef.current?.focus();
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose?.();
-    };
+    const onKeyDown = (e) => trapDialogFocusKeyDown(e, dialogRef.current, onClose);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus();
+      }
+    };
   }, [isOpen, onClose, loadList]);
 
   if (!isOpen) return null;
@@ -178,7 +184,10 @@ export default function GroundTruthAnnotatorModal({ isOpen, onClose }) {
       aria-modal="true"
       aria-label="Real-World Ground-Truth Annotator"
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div
+        ref={dialogRef}
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+      >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2.5">

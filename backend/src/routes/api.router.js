@@ -1747,6 +1747,11 @@ router.post(
           });
         } catch (ocrErr) {
           console.error(`[OCR ERROR] Multi-panel inspection ${inspectionId} OCR failed:`, ocrErr.message);
+          if (existingRecord) {
+            for (const entry of newImageEntries) {
+              safeUnlink(entry.filePath);
+            }
+          }
           const processedCount = (existingRecord?.images || []).filter((i) => i.ocrProcessed).length;
           const failedRecord = {
             ...(existingRecord || {}),
@@ -1760,9 +1765,11 @@ router.post(
             dimensions,
             pdpAreaSqCm,
             quality: existingRecord?.quality || null,
-            imageMetadata,
+            imageMetadata: existingRecord?.imageMetadata || imageMetadata,
             images: existingRecord ? existingRecord.images : combinedImages,
-            internalImagePath: combinedImages[0]?.filePath || null,
+            internalImagePath: existingRecord
+              ? (existingRecord.internalImagePath || existingRecord.images?.[0]?.filePath || null)
+              : (combinedImages[0]?.filePath || null),
             textBlocks: existingRecord?.textBlocks || [],
             declarations: existingRecord?.declarations || {},
             evaluations: existingRecord?.evaluations || [],

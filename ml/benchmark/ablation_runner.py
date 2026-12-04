@@ -283,8 +283,11 @@ def _process_synthetic_view(
     )
 
     if ocr_mode == "PADDLEOCR" and paddle_engine is not None:
-        raw_blocks = paddle_engine.extract(rectified_img if rect_applied else scaled_image)
-        if not rect_applied and scale != 1.0 and scale > 0:
+        # Extract on scaled_image and rescale by 1/scale so bounding boxes match
+        # original image coordinates used by calibrate_and_measure_fonts & map_package_surface
+        # (consistent with ocr_router.py).
+        raw_blocks = paddle_engine.extract(scaled_image)
+        if scale != 1.0 and scale > 0:
             inv = 1.0 / scale
             for blk in raw_blocks:
                 blk.bounding_box.x_min = int(round(blk.bounding_box.x_min * inv))
@@ -313,35 +316,47 @@ def _process_synthetic_view(
             for d in opt_dicts
         ]
 
-    enrichments, _ = analyze_text_blocks(
-        text_blocks=raw_blocks,
-        image_width=orig_w,
-        image_height=orig_h,
-        blur_score=quality["blur_score"],
-        glare_percentage=quality["glare_percentage"],
-        local_calibration=local_cal,
-    )
-    enriched_blocks = [b.model_copy(update=enr) for b, enr in zip(raw_blocks, enrichments)]
+    # Pre-classify semantic declaration fields so statutory font calibration and
+    # illumination prominence evaluate statutory blocks before ML prominence enrichment
+    # (matching ocr_router.py).
+    classified_blocks = [
+        b.model_copy(update={
+            "ml_prediction": pred["predicted_field"],
+            "ml_confidence": pred["ml_confidence"],
+        })
+        for b, pred in ((b, predict_declaration_class(b.text)) for b in raw_blocks)
+    ]
 
     font_updates, font_summary = calibrate_and_measure_fonts(
         scaled_image=scaled_image,
         scale_factor=scale,
-        text_blocks=enriched_blocks,
+        text_blocks=classified_blocks,
         package_height_cm=height_cm,
         package_width_cm=width_cm,
         package_shape=package_shape,
         reference_marker_mm=marker_mm,
         local_calibration=local_cal,
     )
-    enriched_blocks = [b.model_copy(update=upd) for b, upd in zip(enriched_blocks, font_updates)]
+    font_blocks = [b.model_copy(update=upd) for b, upd in zip(classified_blocks, font_updates)]
 
     illum_prom = analyze_illumination_prominence(
         scaled_image=scaled_image,
         scale_factor=scale,
-        text_blocks=enriched_blocks,
+        text_blocks=font_blocks,
         local_calibration=local_cal,
         blur_score=quality["blur_score"],
     )
+
+    enrichments, _ = analyze_text_blocks(
+        text_blocks=font_blocks,
+        image_width=orig_w,
+        image_height=orig_h,
+        blur_score=quality["blur_score"],
+        glare_percentage=quality["glare_percentage"],
+        illumination_prominence=illum_prom,
+        local_calibration=local_cal,
+    )
+    enriched_blocks = [b.model_copy(update=enr) for b, enr in zip(font_blocks, enrichments)]
 
     surface_updates, surface_summary = map_package_surface(
         scaled_image=scaled_image,

@@ -7,7 +7,10 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'fs';
+import path from 'path';
 import app from '../src/app.js';
+import { env } from '../src/config/env.js';
 import { issueInspectorToken } from '../src/middlewares/auth.middleware.js';
 import { inspectionsStore } from '../src/routes/api.router.js';
 
@@ -323,6 +326,26 @@ describe('API Routes — Session Lifecycle, Budget Preservation & Owner Data Iso
     const capFailBody = await capFail.json();
     assert.strictEqual(capFailBody.status, 'OCR_FAILED');
     assert.strictEqual(capFailBody.capturesUsed, 0);
+
+    // 2b. Attempt /inspections/process with existingInspectionId when OCR fails -> 502, capturesUsed stays 0, failed upload unlinked
+    const failProcForm = new FormData();
+    failProcForm.append('existingInspectionId', id);
+    failProcForm.append('image', new Blob([validJpeg], { type: 'image/jpeg' }), 'pdp-retry.jpg');
+    failProcForm.append('panelType', 'PDP');
+    const procFail = await fetch(`${baseUrl}/api/v1/inspections/process`, {
+      method: 'POST',
+      headers: { 'x-inspector-id': 'insp-alice' },
+      body: failProcForm,
+    });
+    assert.strictEqual(procFail.status, 502);
+    const procFailBody = await procFail.json();
+    assert.strictEqual(procFailBody.status, 'OCR_FAILED');
+    assert.strictEqual(procFailBody.capturesUsed, 0);
+    assert.strictEqual(procFailBody.images.length, 0);
+    const inspDirFiles = fs.existsSync(path.join(env.STORAGE_DIR, id))
+      ? fs.readdirSync(path.join(env.STORAGE_DIR, id)).filter((f) => f.endsWith('.jpg'))
+      : [];
+    assert.strictEqual(inspDirFiles.length, 0, 'Failed new upload on existingInspectionId must be unlinked');
 
     // 3. Complete session forcefully -> sessionStatus === INSPECTION_COMPLETED
     const compRes = await fetch(`${baseUrl}/api/v1/inspections/${id}/complete`, {

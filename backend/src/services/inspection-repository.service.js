@@ -177,6 +177,25 @@ export async function getInspectionRecordAsync(id) {
       },
     });
     if (!row) return null;
+    const negativeEvidence = {};
+    for (const ce of row.complianceEvidence || []) {
+      if (ce.fieldType) {
+        negativeEvidence[ce.fieldType] = {
+          fieldType: ce.fieldType,
+          ruleCode: ce.ruleCode,
+          state: ce.negativeEvidenceState,
+          ruleStatus: ce.ruleStatus,
+          coverageCompleteness: ce.coverageCompleteness,
+          validatedDetectability: ce.validatedDetectability,
+          expectedMinCharMm: ce.expectedMinCharMm,
+          belowThresholdRisk: ce.belowThresholdRisk,
+          explanation: ce.decisionExplanation,
+          requiresManualReview: ce.requiresManualReview,
+          provenanceChain: ce.provenanceChain || [],
+        };
+      }
+    }
+
     const reconstructed = {
       inspectionId: row.id,
       ownerId: row.ownerId || null,
@@ -192,8 +211,17 @@ export async function getInspectionRecordAsync(id) {
       terminationReason: row.terminationReason,
       pipelineStep: row.pipelineStep,
       overallConfidence: row.overallConfidence,
-      detectabilitySummary: row.detectabilitySummary,
-      prominenceAnalysis: row.prominenceSummary,
+      calibrationSummary: row.calibrationSummary ?? null,
+      localCalibrations: Array.isArray(row.calibrationSummary) ? row.calibrationSummary : null,
+      fontCalibration: !Array.isArray(row.calibrationSummary) ? (row.calibrationSummary ?? null) : null,
+      detectabilitySummary: row.detectabilitySummary ?? null,
+      evidenceSummary: row.evidenceSummary ?? null,
+      multiPanelSummary: row.evidenceSummary ?? null,
+      allPanelsCovered: Boolean(row.evidenceSummary?.allPanelsCovered),
+      prominenceSummary: row.prominenceSummary ?? null,
+      prominenceAnalysis: row.prominenceSummary ?? null,
+      negativeEvidence: Object.keys(negativeEvidence).length > 0 ? negativeEvidence : null,
+      complianceDecisionEvidence: row.complianceEvidence || [],
       createdAt: row.createdAt?.toISOString?.() || new Date().toISOString(),
       images: (row.images || []).map((img) => ({
         id: img.id,
