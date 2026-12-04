@@ -45,16 +45,56 @@ enum PanelType {
   BOTTOM
 }
 
+enum SessionLifecycleStatus {
+  INSPECTION_IN_PROGRESS
+  ADDITIONAL_CAPTURE_REQUIRED
+  EVIDENCE_SUFFICIENT
+  MANUAL_REVIEW_REQUIRED
+  INSPECTION_COMPLETED
+}
+
+enum NegativeEvidenceState {
+  PRESENT_VERIFIED
+  PRESENT_UNCERTAIN
+  CONFLICTING_EVIDENCE
+  UNREADABLE
+  NOT_CAPTURED
+  MISSING_CONFIRMED
+  NOT_APPLICABLE
+}
+
+enum DetectabilityBucket {
+  GREEN
+  YELLOW
+  RED
+  GREY
+}
+
+enum CalibrationMethod {
+  ARUCO_MARKER
+  PLANAR_HOMOGRAPHY
+  CYLINDRICAL_RECTIFICATION
+  PACKAGE_CONTOUR
+  UNCALIBRATED
+}
+
+enum DatasetScope {
+  SYNTHETIC
+  SIMULATED
+  REAL_WORLD
+}
+
 // =============================================================================
 //  Inspections
 //  One inspection = one commodity label audit session.
 // =============================================================================
 
 model Inspection {
-  id                String           @id @default(uuid())
-  productName       String           @map("product_name")
-  brandName         String?          @map("brand_name")
-  packageShape      PackageShape     @default(RECTANGULAR) @map("package_shape")
+  id                String                 @id @default(uuid())
+  ownerId           String?                @map("owner_id")
+  productName       String                 @map("product_name")
+  brandName         String?                @map("brand_name")
+  packageShape      PackageShape           @default(RECTANGULAR) @map("package_shape")
 
   // Package physical dimensions in centimetres.
   // JSONB — flexible for rectangular {height_cm, width_cm, depth_cm}
@@ -62,18 +102,28 @@ model Inspection {
   dimensions        Json
 
   // Computed from dimensions at creation time; stored to avoid recomputing.
-  pdpAreaSqCm       Float            @map("pdp_area_sq_cm")
+  pdpAreaSqCm       Float                  @map("pdp_area_sq_cm")
 
-  overallStatus     InspectionStatus @default(PROCESSING) @map("overall_status")
+  overallStatus     InspectionStatus       @default(PROCESSING) @map("overall_status")
+  sessionStatus     SessionLifecycleStatus @default(INSPECTION_IN_PROGRESS) @map("session_status")
+  captureBudget     Int                    @default(6) @map("capture_budget")
+  capturesUsed      Int                    @default(0) @map("captures_used")
+  terminationReason String?                @map("termination_reason")
+  pipelineStep      Int                    @default(0) @map("pipeline_step")
 
   // Aggregate OCR confidence across all images (null until processing completes).
-  overallConfidence Float?           @map("overall_confidence")
+  overallConfidence Float?                 @map("overall_confidence")
 
   // Inspector free-text remarks or override justification.
   notes             String?
 
-  createdAt         DateTime         @default(now()) @map("created_at")
-  updatedAt         DateTime         @updatedAt @map("updated_at")
+  calibrationSummary   Json?               @map("calibration_summary")
+  detectabilitySummary Json?               @map("detectability_summary")
+  evidenceSummary      Json?               @map("evidence_summary")
+  prominenceSummary    Json?               @map("prominence_summary")
+
+  createdAt         DateTime               @default(now()) @map("created_at")
+  updatedAt         DateTime               @updatedAt @map("updated_at")
 
   images            UploadedImage[]
   declarations      ExtractedDeclaration[]
@@ -82,7 +132,16 @@ model Inspection {
   observations      DeclarationObservation[]
   conflicts         CrossPanelConflict[]
   captureGuidance   CaptureGuidanceEvent[]
+  surfaceRegions         SurfaceRegion[]
+  registrationTransforms ImageRegistrationTransform[]
+  localCalibrations      LocalCalibrationRecord[]
+  detectabilityMaps      DetectabilityMap[]
+  measurementIntervals   MeasurementInterval[]
+  correlationGroups      EvidenceCorrelationGroup[]
+  captureRecommendations CaptureRecommendation[]
+  complianceEvidence     ComplianceDecisionEvidence[]
 
+  @@index([ownerId])
   @@map("inspections")
 }
 
@@ -108,13 +167,20 @@ model UploadedImage {
   mimeType       String      @map("mime_type")
   fileSizeBytes  Int         @map("file_size_bytes")
 
-  // Native pixel dimensions of the image as uploaded.
-  imageWidthPx   Int         @map("image_width_px")
-  imageHeightPx  Int         @map("image_height_px")
+  // Native pixel dimensions of the image as uploaded (nullable pre-OCR).
+  imageWidthPx   Int?        @map("image_width_px")
+  imageHeightPx  Int?        @map("image_height_px")
 
   // Laplacian variance blur score from quality pre-check.
   // Higher = sharper. Null until OCR service reports it.
   blurScore      Float?      @map("blur_score")
+
+  perceptualHash       String?  @map("perceptual_hash")
+  glarePercentage      Float?   @map("glare_percentage")
+  shadowPercentage     Float?   @map("shadow_percentage")
+  localContrastMean    Float?   @map("local_contrast_mean")
+  rectificationApplied Boolean  @default(false) @map("rectification_applied")
+  viewOrder            Int      @default(0) @map("view_order")
 
   // Full structured JSON response from the FastAPI OCR service.
   // Stored verbatim so the inspection is reproducible and auditable.
@@ -122,8 +188,13 @@ model UploadedImage {
 
   createdAt      DateTime    @default(now()) @map("created_at")
 
-  inspection     Inspection  @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
-  surfaces       PackageSurface[]
+  inspection          Inspection                   @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  surfaces            PackageSurface[]
+  surfaceRegions      SurfaceRegion[]
+  localCalibrations   LocalCalibrationRecord[]
+  observations        DeclarationObservation[]
+  sourceRegistrations ImageRegistrationTransform[] @relation("SourceRegistrationImage")
+  targetRegistrations ImageRegistrationTransform[] @relation("TargetRegistrationImage")
 
   @@map("uploaded_images")
 }
@@ -273,28 +344,46 @@ model PackageSurface {
   inspection          Inspection    @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
   uploadedImage       UploadedImage? @relation(fields: [uploadedImageId], references: [id], onDelete: SetNull)
   observations        DeclarationObservation[]
+  surfaceRegions      SurfaceRegion[]
 
   @@map("package_surfaces")
 }
 
 model DeclarationObservation {
-  id                     String          @id @default(uuid())
-  inspectionId           String          @map("inspection_id")
-  packageSurfaceId       String?         @map("package_surface_id")
-  panelType              PanelType       @default(PDP) @map("panel_type")
-  fieldType              String          @map("field_type")
-  rawText                String          @map("raw_text")
-  normalizedValue        String?         @map("normalized_value")
-  ocrConfidence          Float           @default(0.0) @map("ocr_confidence")
-  viewRegConfidence      Float           @default(1.0) @map("view_reg_confidence")
-  weightedScore          Float           @default(0.0) @map("weighted_score")
-  normalizedSurfaceBbox  Json?           @map("normalized_surface_bbox")
-  isSelectedPrimary      Boolean         @default(false) @map("is_selected_primary")
-  createdAt              DateTime        @default(now()) @map("created_at")
+  id                     String                    @id @default(uuid())
+  inspectionId           String                    @map("inspection_id")
+  packageSurfaceId       String?                   @map("package_surface_id")
+  uploadedImageId        String?                   @map("uploaded_image_id")
+  surfaceRegionId        String?                   @map("surface_region_id")
+  correlationGroupId     String?                   @map("correlation_group_id")
+  panelType              PanelType                 @default(PDP) @map("panel_type")
+  fieldType              String                    @map("field_type")
+  rawText                String                    @map("raw_text")
+  normalizedValue        String?                   @map("normalized_value")
+  ocrConfidence          Float                     @default(0.0) @map("ocr_confidence")
+  viewRegConfidence      Float                     @default(1.0) @map("view_reg_confidence")
+  weightedScore          Float                     @default(0.0) @map("weighted_score")
+  normalizedSurfaceBbox  Json?                     @map("normalized_surface_bbox")
+  rawBboxPx              Json?                     @map("raw_bbox_px")
+  rectifiedBboxPx        Json?                     @map("rectified_bbox_px")
+  localQualityScore      Float?                    @map("local_quality_score")
+  calibrationReliability Float?                    @map("calibration_reliability")
+  measuredHeightPx       Float?                    @map("measured_height_px")
+  measuredHeightMm       Float?                    @map("measured_height_mm")
+  heightUncertaintyMm    Float?                    @map("height_uncertainty_mm")
+  extractionSource       String?                   @map("extraction_source")
+  mlConfidence           Float?                    @map("ml_confidence")
+  processingHistory      Json?                     @map("processing_history")
+  isSelectedPrimary      Boolean                   @default(false) @map("is_selected_primary")
+  createdAt              DateTime                  @default(now()) @map("created_at")
 
-  inspection             Inspection      @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
-  packageSurface         PackageSurface? @relation(fields: [packageSurfaceId], references: [id], onDelete: SetNull)
+  inspection             Inspection                @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  packageSurface         PackageSurface?           @relation(fields: [packageSurfaceId], references: [id], onDelete: SetNull)
+  uploadedImage          UploadedImage?            @relation(fields: [uploadedImageId], references: [id], onDelete: SetNull)
+  surfaceRegion          SurfaceRegion?            @relation(fields: [surfaceRegionId], references: [id], onDelete: SetNull)
+  correlationGroup       EvidenceCorrelationGroup? @relation(fields: [correlationGroupId], references: [id], onDelete: SetNull)
 
+  @@index([inspectionId, fieldType])
   @@map("declaration_observations")
 }
 
@@ -327,4 +416,258 @@ model CaptureGuidanceEvent {
   inspection         Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
 
   @@map("capture_guidance_events")
+}
+
+// =============================================================================
+//  Detectability, Local Calibration, Uncertainty & Research Benchmarking Models
+// =============================================================================
+
+model SurfaceRegion {
+  id                  String                   @id @default(uuid())
+  inspectionId        String                   @map("inspection_id")
+  packageSurfaceId    String?                  @map("package_surface_id")
+  uploadedImageId     String?                  @map("uploaded_image_id")
+  panelType           PanelType                @default(PDP) @map("panel_type")
+  regionRow           Int                      @map("region_row")
+  regionCol           Int                      @map("region_col")
+  uMin                Float                    @map("u_min")
+  vMin                Float                    @map("v_min")
+  uMax                Float                    @map("u_max")
+  vMax                Float                    @map("v_max")
+  coverageScore       Float                    @default(0.0) @map("coverage_score")
+  sharpnessScore      Float                    @default(0.0) @map("sharpness_score")
+  glareRatio          Float                    @default(0.0) @map("glare_ratio")
+  shadowRatio         Float                    @default(0.0) @map("shadow_ratio")
+  contrastScore       Float                    @default(0.0) @map("contrast_score")
+  curvaturePenalty    Float                    @default(0.0) @map("curvature_penalty")
+  perspectiveAngleDeg Float                    @default(0.0) @map("perspective_angle_deg")
+  effectivePxPerMm    Float?                   @map("effective_px_per_mm")
+  isRectified         Boolean                  @default(false) @map("is_rectified")
+  createdAt           DateTime                 @default(now()) @map("created_at")
+
+  inspection          Inspection               @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  packageSurface      PackageSurface?          @relation(fields: [packageSurfaceId], references: [id], onDelete: SetNull)
+  uploadedImage       UploadedImage?           @relation(fields: [uploadedImageId], references: [id], onDelete: SetNull)
+  observations        DeclarationObservation[]
+
+  @@index([inspectionId, panelType])
+  @@map("surface_regions")
+}
+
+model ImageRegistrationTransform {
+  id                  String        @id @default(uuid())
+  inspectionId        String        @map("inspection_id")
+  sourceImageId       String        @map("source_image_id")
+  targetImageId       String        @map("target_image_id")
+  relationship        String
+  homographyMatrix    Json?         @map("homography_matrix")
+  orbGoodMatches      Int           @default(0) @map("orb_good_matches")
+  ransacInliers       Int           @default(0) @map("ransac_inliers")
+  textJaccard         Float         @default(0.0) @map("text_jaccard")
+  phashDistance       Int?          @map("phash_distance")
+  overlapRatio        Float         @default(0.0) @map("overlap_ratio")
+  viewpointSimilarity Float         @default(0.0) @map("viewpoint_similarity")
+  correlationGroupId  String?       @map("correlation_group_id")
+  createdAt           DateTime      @default(now()) @map("created_at")
+
+  inspection          Inspection    @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  sourceImage         UploadedImage @relation("SourceRegistrationImage", fields: [sourceImageId], references: [id], onDelete: Cascade)
+  targetImage         UploadedImage @relation("TargetRegistrationImage", fields: [targetImageId], references: [id], onDelete: Cascade)
+
+  @@index([inspectionId])
+  @@map("image_registration_transforms")
+}
+
+model LocalCalibrationRecord {
+  id                   String            @id @default(uuid())
+  inspectionId         String            @map("inspection_id")
+  uploadedImageId      String            @map("uploaded_image_id")
+  panelType            PanelType         @default(PDP) @map("panel_type")
+  method               CalibrationMethod @default(UNCALIBRATED)
+  isCalibrated         Boolean           @default(false) @map("is_calibrated")
+  isValid              Boolean           @default(false) @map("is_valid")
+  homographyMatrix     Json?             @map("homography_matrix")
+  cylindricalParams    Json?             @map("cylindrical_params")
+  globalPxPerMm        Float?            @map("global_px_per_mm")
+  localPxPerMmGrid     Json?             @map("local_px_per_mm_grid")
+  distortionResidualPx Float?            @map("distortion_residual_px")
+  arucoMarkerIds       Json?             @map("aruco_marker_ids")
+  referenceBboxPx      Json?             @map("reference_bbox_px")
+  uncertaintyStdRatio  Float?            @map("uncertainty_std_ratio")
+  fallbackReason       String?           @map("fallback_reason")
+  createdAt            DateTime          @default(now()) @map("created_at")
+
+  inspection           Inspection        @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  uploadedImage        UploadedImage     @relation(fields: [uploadedImageId], references: [id], onDelete: Cascade)
+
+  @@index([inspectionId])
+  @@map("local_calibration_records")
+}
+
+model DetectabilityMap {
+  id                      String              @id @default(uuid())
+  inspectionId            String              @map("inspection_id")
+  fieldType               String              @map("field_type")
+  ruleCode                String?             @map("rule_code")
+  panelType               PanelType?          @map("panel_type")
+  gridRows                Int                 @default(4) @map("grid_rows")
+  gridCols                Int                 @default(4) @map("grid_cols")
+  regionCells             Json                @map("region_cells")
+  overallDetectability    Float               @map("overall_detectability")
+  coverageScore           Float               @map("coverage_score")
+  expectedMinCharMm       Float?              @map("expected_min_char_mm")
+  statusBucket            DetectabilityBucket @map("status_bucket")
+  uncapturedFraction      Float               @default(0.0) @map("uncaptured_fraction")
+  lowDetectabilityReasons Json?               @map("low_detectability_reasons")
+  createdAt               DateTime            @default(now()) @map("created_at")
+
+  inspection              Inspection          @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@index([inspectionId, fieldType])
+  @@map("detectability_maps")
+}
+
+model MeasurementInterval {
+  id                        String                       @id @default(uuid())
+  inspectionId              String                       @map("inspection_id")
+  ruleCode                  String                       @map("rule_code")
+  fieldType                 String                       @map("field_type")
+  estimatedMm               Float?                       @map("estimated_mm")
+  lowerBoundMm              Float?                       @map("lower_bound_mm")
+  upperBoundMm              Float?                       @map("upper_bound_mm")
+  uncertaintyMm             Float?                       @map("uncertainty_mm")
+  requiredMinMm             Float?                       @map("required_min_mm")
+  confidenceLevel           Float                        @default(0.95) @map("confidence_level")
+  estimationMethod          String                       @map("estimation_method")
+  calibrationMethod         String                       @map("calibration_method")
+  evidenceSources           Json                         @map("evidence_sources")
+  isValid                   Boolean                      @default(false) @map("is_valid")
+  interViewConsistencyScore Float?                       @map("inter_view_consistency_score")
+  consistencyFlag           String?                      @map("consistency_flag")
+  verdict                   RuleStatus                   @default(NEEDS_REVIEW)
+  createdAt                 DateTime                     @default(now()) @map("created_at")
+
+  inspection                Inspection                   @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  complianceEvidence        ComplianceDecisionEvidence[]
+
+  @@index([inspectionId, ruleCode])
+  @@map("measurement_intervals")
+}
+
+model EvidenceCorrelationGroup {
+  id                        String                       @id @default(uuid())
+  inspectionId              String                       @map("inspection_id")
+  fieldType                 String                       @map("field_type")
+  normalizedSignature       String                       @map("normalized_signature")
+  memberObservationIds      Json                         @map("member_observation_ids")
+  memberImageIds            Json                         @map("member_image_ids")
+  effectiveIndependentCount Float                        @map("effective_independent_count")
+  duplicateCount            Int                          @default(0) @map("duplicate_count")
+  fusedConfidence           Float                        @map("fused_confidence")
+  hasValueConflict          Boolean                      @default(false) @map("has_value_conflict")
+  conflictValues            Json?                        @map("conflict_values")
+  provenanceSummary         Json                         @map("provenance_summary")
+  createdAt                 DateTime                     @default(now()) @map("created_at")
+
+  inspection                Inspection                   @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  observations              DeclarationObservation[]
+  complianceEvidence        ComplianceDecisionEvidence[]
+
+  @@index([inspectionId, fieldType])
+  @@map("evidence_correlation_groups")
+}
+
+model CaptureRecommendation {
+  id                        String     @id @default(uuid())
+  inspectionId              String     @map("inspection_id")
+  stepIndex                 Int        @default(0) @map("step_index")
+  actionType                String     @map("action_type")
+  targetPanel               PanelType? @map("target_panel")
+  targetRegion              Json?      @map("target_region")
+  targetFields              Json       @map("target_fields")
+  expectedDetectabilityGain Float      @default(0.0) @map("expected_detectability_gain")
+  uncertaintyReduction      Float      @default(0.0) @map("uncertainty_reduction")
+  decisionErrorReduction    Float      @default(0.0) @map("decision_error_reduction")
+  noveltyIndependence       Float      @default(1.0) @map("novelty_independence")
+  captureEffort             Float      @default(1.0) @map("capture_effort")
+  utilityScore              Float      @default(0.0) @map("utility_score")
+  geometryGuidanceType      String     @default("QUALITATIVE") @map("geometry_guidance_type")
+  guidanceText              String     @map("guidance_text")
+  numericalPoseHint         Json?      @map("numerical_pose_hint")
+  status                    String     @default("PENDING")
+  createdAt                 DateTime   @default(now()) @map("created_at")
+
+  inspection                Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@index([inspectionId, stepIndex])
+  @@map("capture_recommendations")
+}
+
+model ComplianceDecisionEvidence {
+  id                     String                    @id @default(uuid())
+  inspectionId           String                    @map("inspection_id")
+  ruleCode               String                    @map("rule_code")
+  fieldType              String?                   @map("field_type")
+  negativeEvidenceState  NegativeEvidenceState     @map("negative_evidence_state")
+  ruleStatus             RuleStatus                @map("rule_status")
+  coverageCompleteness   Float                     @default(0.0) @map("coverage_completeness")
+  validatedDetectability Float                     @default(0.0) @map("validated_detectability")
+  expectedMinCharMm      Float?                    @map("expected_min_char_mm")
+  belowThresholdRisk     Boolean                   @default(false) @map("below_threshold_risk")
+  correlationGroupId     String?                   @map("correlation_group_id")
+  measurementIntervalId  String?                   @map("measurement_interval_id")
+  decisionExplanation    String                    @map("decision_explanation")
+  requiresManualReview   Boolean                   @default(false) @map("requires_manual_review")
+  provenanceChain        Json                      @map("provenance_chain")
+  createdAt              DateTime                  @default(now()) @map("created_at")
+
+  inspection             Inspection                @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  correlationGroup       EvidenceCorrelationGroup? @relation(fields: [correlationGroupId], references: [id], onDelete: SetNull)
+  measurementInterval    MeasurementInterval?      @relation(fields: [measurementIntervalId], references: [id], onDelete: SetNull)
+
+  @@index([inspectionId, ruleCode])
+  @@map("compliance_decision_evidence")
+}
+
+model BenchmarkExperiment {
+  id                  String       @id @default(uuid())
+  ownerId             String?      @map("owner_id")
+  experimentName      String       @map("experiment_name")
+  datasetScope        DatasetScope @map("dataset_scope")
+  ablationConfig      String       @map("ablation_config")
+  sampleCount         Int          @map("sample_count")
+  metrics             Json
+  perConditionMetrics Json?        @map("per_condition_metrics")
+  chartsData          Json?        @map("charts_data")
+  durationMs          Int          @map("duration_ms")
+  environmentMeta     Json?        @map("environment_meta")
+  createdAt           DateTime     @default(now()) @map("created_at")
+
+  @@index([ownerId])
+  @@index([datasetScope])
+  @@map("benchmark_experiments")
+}
+
+model GroundTruthAnnotation {
+  id                    String       @id @default(uuid())
+  ownerId               String?      @map("owner_id")
+  imageHashSha256       String       @map("image_hash_sha256")
+  imageLabel            String       @map("image_label")
+  datasetSource         String       @map("dataset_source")
+  packageShape          PackageShape @map("package_shape")
+  dimensions            Json
+  panelType             PanelType    @map("panel_type")
+  declarations          Json
+  missingFields         Json         @map("missing_fields")
+  unreadableFields      Json         @map("unreadable_fields")
+  measuredFontHeightsMm Json?        @map("measured_font_heights_mm")
+  prominenceLabels      Json?        @map("prominence_labels")
+  annotatorId           String?      @map("annotator_id")
+  notes                 String?
+  createdAt             DateTime     @default(now()) @map("created_at")
+  updatedAt             DateTime     @updatedAt @map("updated_at")
+
+  @@index([ownerId])
+  @@index([imageHashSha256])
+  @@map("ground_truth_annotations")
 }
