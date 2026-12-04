@@ -23,6 +23,9 @@ import { evaluate as evaluateMfgDate, RULE_CODE as MFG_DATE_CODE } from './rules
 import { evaluate as evaluateExpiry, RULE_CODE as EXPIRY_CODE } from './rules/rule-6-1-da-expiry.js';
 import { evaluate as evaluateCare, RULE_CODE as CARE_CODE } from './rules/rule-6-2-customer-care.js';
 import { RuleStatus } from './types.js';
+import { FIELD_TO_RULE_MAP } from './evidence-completeness.js';
+import { computeAllDetectabilityMaps } from './detectability-map.js';
+import { evaluateNegativeEvidence, NegativeEvidenceState } from './negative-evidence.js';
 
 /** Ordered list of rules and their evaluators. */
 const RULE_REGISTRY = [
@@ -38,17 +41,43 @@ const RULE_REGISTRY = [
   { code: CARE_CODE, evaluator: evaluateCare },
 ];
 
+const RULE_TO_FIELD_MAP = Object.fromEntries(
+  Object.entries(FIELD_TO_RULE_MAP).map(([field, ruleCode]) => [ruleCode, field])
+);
+
+const CATEGORY_CONDITIONAL_FIELDS = new Set(['generic_name', 'expiry_date', 'country_of_origin']);
+
+export function resolveAblationFlags(ablationFlags = {}, ablationConfig = {}) {
+  return {
+    useDetectabilityMapping:
+      ablationFlags?.useDetectabilityMapping ?? !ablationConfig?.noDetectabilityMapping,
+    useNegativeEvidence:
+      ablationFlags?.useNegativeEvidence ?? !ablationConfig?.noNegativeEvidence,
+    useAdaptiveCapture:
+      ablationFlags?.useAdaptiveCapture ?? !ablationConfig?.noAdaptiveCapture,
+    useLocalCalibration:
+      ablationFlags?.useLocalCalibration ?? !ablationConfig?.noLocalCalibration,
+    useUncertainty:
+      ablationFlags?.useUncertainty ?? !ablationConfig?.noUncertainty,
+    useCorrelationFusion:
+      ablationFlags?.useCorrelationFusion ?? !ablationConfig?.noCorrelationFusion,
+  };
+}
+
 /**
  * Run all active compliance rules against extracted or user-overridden OCR data.
+ *
+ * Backward Compatibility Invariant:
+ *   When invoked in legacy/text-only/preset mode WITHOUT spatial telemetry
+ *   (enableNegativeEvidenceGate / negativeEvidence / detectabilitySummary),
+ *   preserves original rule behavior directly so all legacy callers & presets behave identically.
  *
  * @param {Object} input
  * @param {Array}  [input.textBlocks]   - Raw text_blocks from the OCR service
  * @param {Object} [input.declarations] - Pre-normalized or inspector-overridden declarations
  * @param {number} input.pdpAreaSqCm    - Computed PDP area in cm²
  * @param {Array}  input.ruleVersions   - Array of RuleVersion objects from DB
- * @param {Object} [input.context]      - Extra context (e.g. minObservedFontHeightMm)
- *
- * @returns {{ declarations: Object, evaluations: Array, overallStatus: string }}
+ * @param {Object} [input.context]      - Extra context (e.g. minObservedFontHeightMm, measurementIntervals, ablationFlags)
  */
 export function runComplianceCheck({
   textBlocks,
@@ -57,25 +86,71 @@ export function runComplianceCheck({
   ruleVersions = [],
   context = {},
 }) {
-  // If declarations are provided (e.g. from HITL re-evaluation), use them; otherwise normalize text blocks.
   const declarations = inputDeclarations || normalizeDeclarations(textBlocks || []);
-
-  // Build a lookup map from ruleCode -> ruleVersion for O(1) access.
   const ruleMap = Object.fromEntries(ruleVersions.map((r) => [r.ruleCode, r]));
+
+  const ablationFlags = resolveAblationFlags(context.ablationFlags, context.ablationConfig);
+
+  const hasSpatialTelemetry = Boolean(
+    context.enableNegativeEvidenceGate || context.negativeEvidence || context.detectabilitySummary
+  );
+  const negativeEvidenceGateActive = hasSpatialTelemetry && ablationFlags.useNegativeEvidence;
+
+  let detectabilitySummary = context.detectabilitySummary || null;
+  let negativeEvidence = context.negativeEvidence || null;
+  let complianceDecisionEvidence = [];
+
+  if (hasSpatialTelemetry) {
+    if (!detectabilitySummary && Array.isArray(context.views) && context.views.length > 0) {
+      detectabilitySummary = computeAllDetectabilityMaps({
+        views: context.views,
+        pdpAreaSqCm,
+        packageShape: context.packageShape || 'RECTANGULAR',
+        viewCorrelationMap: context.viewCorrelationGroups || null,
+        ablationFlags,
+      });
+    }
+
+    if (!negativeEvidence) {
+      const neRes = evaluateNegativeEvidence({
+        declarations,
+        detectabilitySummary,
+        views: context.views || [],
+        pdpAreaSqCm,
+        packageShape: context.packageShape || 'RECTANGULAR',
+        conflicts: context.conflicts || [],
+        conflictRuleCodes: context.conflictRuleCodes || {},
+        ruleVersions,
+        registrationSummary: context.registrationSummary || null,
+        viewCorrelationGroups: context.viewCorrelationGroups || null,
+        productCategory: context.productCategory || null,
+        explicitAllPanelsCovered: Boolean(context.allPanelsCovered),
+        ablationFlags,
+      });
+      negativeEvidence = neRes.byField;
+      complianceDecisionEvidence = neRes.evidenceList;
+      if (!detectabilitySummary) detectabilitySummary = neRes.detectabilitySummary;
+    }
+  }
 
   const evaluations = [];
   const conflictRuleCodes = context.conflictRuleCodes || {};
 
+  // Select Rule 7 interval only when uncertainty is not ablated off (or if interval itself represents point estimate)
+  const measurementIntervals = context.measurementIntervals || null;
+  const measurementInterval =
+    context.measurementInterval ||
+    (Array.isArray(measurementIntervals)
+      ? measurementIntervals.find((m) => m.fieldType === 'min_statutory') || measurementIntervals[0]
+      : null);
+
   for (const { code, evaluator } of RULE_REGISTRY) {
     const ruleVersion = ruleMap[code];
-    if (!ruleVersion) {
-      // Rule exists in the engine but is not in the provided ruleVersions list — skip.
+    if (!ruleVersion || !ruleVersion.isActive) {
       continue;
     }
-    if (!ruleVersion.isActive) continue;
 
-    // Cross-panel conflict safety gate: conflicting declarations across captured views
-    // must route to NEEDS_REVIEW instead of arbitrarily trusting one panel.
+    // Cross-panel conflict safety gate
     if (conflictRuleCodes[code]) {
       const conflict = conflictRuleCodes[code];
       evaluations.push({
@@ -89,15 +164,95 @@ export function runComplianceCheck({
           `Cross-panel declaration conflict detected for "${conflict.field}" (${conflict.summary}). ` +
           'Inspect both package surfaces and verify the authoritative printed value.',
         evidenceSnippet: conflict.summary,
-        metadata: { conflict: true, panels: conflict.panels, values: conflict.values },
+        metadata: {
+          conflict: true,
+          panels: conflict.panels,
+          values: conflict.values,
+          negativeEvidenceState: NegativeEvidenceState.CONFLICTING_EVIDENCE,
+        },
       });
       continue;
     }
 
-    const result = evaluator(declarations, ruleVersion, {
+    const fieldType = RULE_TO_FIELD_MAP[code];
+    const neEntry = negativeEvidenceGateActive && fieldType ? negativeEvidence?.[fieldType] : null;
+
+    // Build per-rule evaluation context
+    const ruleContext = {
       pdpAreaSqCm,
       ...context,
-    });
+      ablationFlags,
+      measurementInterval: code === FONT_CODE ? measurementInterval : undefined,
+      measurementIntervals: code === FONT_CODE ? measurementIntervals : undefined,
+    };
+
+    // If spatial negative evidence gate confirmed MISSING_CONFIRMED for manufacturer,
+    // allow rule-6-1-a-manufacturer to treat coverage as complete (respecting FOOD_FSSAI Explanation III).
+    if (
+      code === MFG_CODE &&
+      neEntry &&
+      neEntry.state === NegativeEvidenceState.MISSING_CONFIRMED
+    ) {
+      ruleContext.allPanelsCovered = true;
+    }
+
+    let result = evaluator(declarations, ruleVersion, ruleContext);
+
+    // Spatial Negative Evidence Gate Override (Feature 2)
+    if (neEntry) {
+      const neMeta = {
+        negativeEvidenceState: neEntry.state,
+        coverageCompleteness: neEntry.coverageCompleteness,
+        validatedDetectability: neEntry.validatedDetectability,
+        belowThresholdRisk: neEntry.belowThresholdRisk,
+        minResolvableCharMm: neEntry.minResolvableCharMm,
+        expectedMinCharMm: neEntry.expectedMinCharMm,
+      };
+
+      if (ruleVersion.isProvisional) {
+        // Provisional rule MUST NEVER emit NON_COMPLIANT
+        result = {
+          ...result,
+          status: RuleStatus.NEEDS_REVIEW,
+          metadata: { ...(result.metadata || {}), ...neMeta, provisional: true },
+        };
+      } else if (
+        neEntry.state === NegativeEvidenceState.NOT_CAPTURED ||
+        neEntry.state === NegativeEvidenceState.UNREADABLE
+      ) {
+        // Prevent false NON_COMPLIANT when surface was not sufficiently captured or unreadable
+        result = {
+          ...result,
+          status: RuleStatus.NEEDS_REVIEW,
+          explanation: neEntry.explanation || result.explanation,
+          metadata: { ...(result.metadata || {}), ...neMeta },
+        };
+      } else if (neEntry.state === NegativeEvidenceState.MISSING_CONFIRMED) {
+        // Category-conditional rules without confirmed applicability still route to NEEDS_REVIEW
+        const mfgRole = declarations.manufacturer?.normalizedValue?.role;
+        const originApplies = fieldType === 'country_of_origin' && mfgRole === 'importer';
+        const isUnconfirmedConditional =
+          CATEGORY_CONDITIONAL_FIELDS.has(fieldType) && !originApplies;
+
+        if (isUnconfirmedConditional) {
+          result = {
+            ...result,
+            status: RuleStatus.NEEDS_REVIEW,
+            metadata: { ...(result.metadata || {}), ...neMeta },
+          };
+        } else {
+          result = {
+            ...result,
+            metadata: { ...(result.metadata || {}), ...neMeta },
+          };
+        }
+      } else {
+        result = {
+          ...result,
+          metadata: { ...(result.metadata || {}), ...neMeta },
+        };
+      }
+    }
 
     evaluations.push({
       ruleCode: code,
@@ -110,6 +265,18 @@ export function runComplianceCheck({
   }
 
   const overallStatus = deriveOverallStatus(evaluations);
+
+  if (hasSpatialTelemetry) {
+    return {
+      declarations,
+      evaluations,
+      overallStatus,
+      detectabilitySummary,
+      negativeEvidence,
+      complianceDecisionEvidence,
+      ablationFlags,
+    };
+  }
 
   return { declarations, evaluations, overallStatus };
 }
