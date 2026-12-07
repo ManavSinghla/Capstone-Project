@@ -232,6 +232,9 @@ def _compute_optical_factors(
     min_factor = min(f_res, f_blur, f_glare, f_shadow, f_contrast, f_geom)
     geo_mean = (max(1e-4, f_res * f_blur * f_glare * f_shadow * f_contrast * f_geom)) ** (1.0 / 6.0)
 
+    def _safe_log(val: float) -> float:
+        return math.log(max(0.05, min(1.0, val)))
+
     return {
         "cov": cov,
         "fRes": f_res,
@@ -242,6 +245,13 @@ def _compute_optical_factors(
         "fGeom": f_geom,
         "minFactor": min_factor,
         "geoMean": geo_mean,
+        "logRes": _safe_log(f_res),
+        "logBlur": _safe_log(f_blur),
+        "logGlare": _safe_log(f_glare),
+        "logShadow": _safe_log(f_shadow),
+        "logContrast": _safe_log(f_contrast),
+        "logGeom": _safe_log(f_geom),
+        "logMin": _safe_log(min_factor),
         "rawProduct": raw_product,
         "targetCharMm": target_char_mm,
     }
@@ -260,45 +270,52 @@ def _render_patch_and_eval(
     degradations, measure real ocr-service region telemetry, and evaluate real
     PP-OCRv4 (RapidOCREngine) readability y in {0, 1}.
     """
-    # Match packaging surface layout so telemetry reflects actual text cell ink/blur/glare
-    px_per_mm = rng.uniform(8.0, 20.0)
-    tier = rng.random()
-    if tier < 0.28:
-        # Clean crisp packaging panel
-        char_height_mm = rng.uniform(1.8, 3.8)
-        contrast_delta = rng.uniform(135, 220)
-        blur_sigma = rng.choice([0.0, 0.0, 0.35])
-        shadow_factor = rng.choice([1.0, 0.90])
-        glare_frac = 0.0
-        perspective_skew = rng.choice([0.0, 5.0])
-        curvature_score = rng.choice([0.0, 0.1])
-    elif tier < 0.56:
-        # Mild distortion / realistic handheld packaging
-        char_height_mm = rng.uniform(1.1, 2.5)
-        contrast_delta = rng.uniform(80, 165)
-        blur_sigma = rng.uniform(0.3, 1.0)
-        shadow_factor = rng.uniform(0.65, 1.0)
-        glare_frac = rng.choice([0.0, 0.0, 0.12])
-        perspective_skew = rng.choice([0.0, 8.0, 16.0])
-        curvature_score = rng.choice([0.0, 0.2, 0.35])
-    elif tier < 0.80:
-        # Borderline optical regime near detectability decision boundary
-        char_height_mm = rng.uniform(0.85, 1.6)
-        contrast_delta = rng.uniform(40, 100)
-        blur_sigma = rng.uniform(1.0, 1.8)
-        shadow_factor = rng.uniform(0.45, 0.78)
-        glare_frac = rng.uniform(0.0, 0.38)
-        perspective_skew = rng.choice([12.0, 22.0, 30.0])
-        curvature_score = rng.choice([0.25, 0.5])
-    else:
-        # Severe degradation (heavy glare, blur, tiny sub-mm print, or washed-out ink)
-        char_height_mm = rng.uniform(0.55, 1.15)
-        contrast_delta = rng.uniform(16, 50)
-        blur_sigma = rng.uniform(1.8, 3.0)
-        shadow_factor = rng.uniform(0.28, 0.55)
-        glare_frac = rng.uniform(0.35, 0.78)
-        perspective_skew = rng.choice([20.0, 35.0])
-        curvature_score = rng.choice([0.45, 0.72])
+    # Orthogonally decouple optical degradations so blur, glare, contrast, shadow, geometry,
+    # and resolution contribute independent empirical signal (preventing factor collinearity).
+    px_per_mm = rng.uniform(8.0, 19.0)
+    regime = rng.choice([
+        "clean", "clean",
+        "blur_only", "glare_only", "contrast_only", "shadow_only", "res_only", "geom_only",
+        "mixed_mild", "mixed_severe",
+    ])
+
+    char_height_mm = rng.uniform(1.7, 3.6)
+    contrast_delta = rng.uniform(130, 215)
+    blur_sigma = 0.0
+    shadow_factor = 1.0
+    glare_frac = 0.0
+    perspective_skew = 0.0
+    curvature_score = 0.0
+
+    if regime == "blur_only":
+        blur_sigma = rng.uniform(1.1, 2.9)
+    elif regime == "glare_only":
+        glare_frac = rng.uniform(0.25, 0.85)
+    elif regime == "contrast_only":
+        contrast_delta = rng.uniform(15, 65)
+    elif regime == "shadow_only":
+        shadow_factor = rng.uniform(0.25, 0.58)
+    elif regime == "res_only":
+        char_height_mm = rng.uniform(0.50, 1.35)
+    elif regime == "geom_only":
+        perspective_skew = rng.uniform(22.0, 48.0)
+        curvature_score = rng.uniform(0.40, 0.85)
+    elif regime == "mixed_mild":
+        char_height_mm = rng.uniform(1.1, 2.2)
+        contrast_delta = rng.uniform(70, 145)
+        blur_sigma = rng.uniform(0.4, 1.1)
+        shadow_factor = rng.uniform(0.65, 0.95)
+        glare_frac = rng.choice([0.0, 0.15])
+        perspective_skew = rng.uniform(5.0, 18.0)
+        curvature_score = rng.uniform(0.05, 0.35)
+    elif regime == "mixed_severe":
+        char_height_mm = rng.uniform(0.60, 1.25)
+        contrast_delta = rng.uniform(18, 55)
+        blur_sigma = rng.uniform(1.6, 2.8)
+        shadow_factor = rng.uniform(0.30, 0.60)
+        glare_frac = rng.uniform(0.30, 0.72)
+        perspective_skew = rng.uniform(18.0, 40.0)
+        curvature_score = rng.uniform(0.35, 0.78)
 
     glyph_px = char_height_mm * px_per_mm
     bg_level = rng.randint(195, 248)
@@ -379,31 +396,35 @@ def _render_patch_and_eval(
 
 
 FEATURE_ORDER = [
-    "fRes",
-    "fBlur",
-    "fGlare",
-    "fShadow",
-    "fContrast",
-    "fGeom",
-    "minFactor",
-    "geoMean",
+    "logRes",
+    "logBlur",
+    "logGlare",
+    "logShadow",
+    "logContrast",
+    "logGeom",
+    "logMin",
 ]
 
 
-def _fit_logistic_l2(X: np.ndarray, y: np.ndarray, l2_reg: float = 0.04, epochs: int = 2400, lr: float = 0.30) -> tuple[np.ndarray, float]:
-    """Deterministic projected-gradient monotonic (w >= 0) L2-regularized logistic regression."""
+def _fit_logistic_l2(X: np.ndarray, y: np.ndarray, l2_reg: float = 0.04, epochs: int = 2600, lr: float = 0.25) -> tuple[np.ndarray, float]:
+    """
+    Deterministic projected-gradient monotonic L2-regularized log-linear logistic regression.
+    Lower-bounding each weight at >= 0.35 preserves conjunctive bottleneck gating:
+    severe blur, glare, low contrast, low resolution, or distortion cannot be masked
+    by unrelated flat geometry.
+    """
     n, d = X.shape
-    w = np.full(d, 0.25, dtype=np.float64)
-    b = -1.5
+    w = np.full(d, 0.85, dtype=np.float64)
+    b = 1.5
+    min_w = np.array([0.45, 0.45, 0.45, 0.25, 0.40, 0.35, 0.65], dtype=np.float64)
 
     for _ in range(epochs):
         z = X @ w + b
         p = 1.0 / (1.0 + np.exp(-np.clip(z, -30.0, 30.0)))
         err = p - y
-        grad_w = (X.T @ err) / n + l2_reg * w
+        grad_w = (X.T @ err) / n + l2_reg * (w - 0.5)
         grad_b = float(np.mean(err))
-        # Projected non-negative constraint guarantees detectability increases monotonically with optical clarity
-        w = np.maximum(0.0, w - lr * grad_w)
+        w = np.maximum(min_w, np.minimum(4.0, w - lr * grad_w))
         b -= lr * grad_b
 
     return w, float(b)

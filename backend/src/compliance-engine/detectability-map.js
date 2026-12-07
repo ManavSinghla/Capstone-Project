@@ -8,8 +8,55 @@
  * coverageScore and overallDetectability strictly separated.
  */
 
+import fs from 'fs';
 import { requiredMinFontHeightMm } from './rules/rule-7-font-size.js';
 import { FIELD_TO_RULE_MAP } from './evidence-completeness.js';
+
+let CALIBRATED_DETECTABILITY_MODEL = {
+  modelVersion: 'calibrated_logistic_v1_ppocrv4',
+  weights: {
+    fRes: 3.021789,
+    fBlur: 0.270459,
+    fGlare: 1.53604,
+    fShadow: 0.0,
+    fContrast: 0.026907,
+    fGeom: 5.389559,
+    minFactor: 0.047291,
+    geoMean: 1.372976,
+  },
+  intercept: -7.770463,
+  declarationProfiles: {
+    mrp: { targetScaleFactor: 0.72, minFloorMm: 1.0, blurExponent: 1.05, contrastExponent: 1.1, glareExponent: 1.05, curvatureExponent: 1.0 },
+    net_quantity: { targetScaleFactor: 0.7, minFloorMm: 1.0, blurExponent: 1.0, contrastExponent: 1.05, glareExponent: 1.0, curvatureExponent: 1.0 },
+    unit_sale_price: { targetScaleFactor: 0.62, minFloorMm: 0.85, blurExponent: 1.15, contrastExponent: 1.1, glareExponent: 1.05, curvatureExponent: 1.05 },
+    generic_name: { targetScaleFactor: 0.75, minFloorMm: 1.0, blurExponent: 0.95, contrastExponent: 1.0, glareExponent: 1.0, curvatureExponent: 0.95 },
+    mfg_date: { targetScaleFactor: 0.58, minFloorMm: 0.8, blurExponent: 1.25, contrastExponent: 1.25, glareExponent: 1.2, curvatureExponent: 1.1 },
+    expiry_date: { targetScaleFactor: 0.58, minFloorMm: 0.8, blurExponent: 1.25, contrastExponent: 1.25, glareExponent: 1.2, curvatureExponent: 1.1 },
+    manufacturer: { targetScaleFactor: 0.55, minFloorMm: 0.75, blurExponent: 1.3, contrastExponent: 1.18, glareExponent: 1.08, curvatureExponent: 1.2 },
+    customer_care: { targetScaleFactor: 0.55, minFloorMm: 0.75, blurExponent: 1.28, contrastExponent: 1.2, glareExponent: 1.1, curvatureExponent: 1.15 },
+    country_of_origin: { targetScaleFactor: 0.6, minFloorMm: 0.85, blurExponent: 1.12, contrastExponent: 1.1, glareExponent: 1.05, curvatureExponent: 1.05 },
+  },
+};
+
+try {
+  const weightsRaw = fs.readFileSync(
+    new URL('./calibrated-detectability-weights.json', import.meta.url),
+    'utf-8'
+  );
+  const parsed = JSON.parse(weightsRaw);
+  if (parsed && parsed.weights && typeof parsed.intercept === 'number') {
+    CALIBRATED_DETECTABILITY_MODEL = parsed;
+  }
+} catch {
+  // Keep synchronized fallback constants if file unavailable
+}
+
+export const DECLARATION_OPTICAL_PROFILES = CALIBRATED_DETECTABILITY_MODEL.declarationProfiles;
+
+function sigmoid(z) {
+  const clipped = Math.max(-30, Math.min(30, Number(z) || 0));
+  return 1 / (1 + Math.exp(-clipped));
+}
 
 export const STANDARD_PANELS = Object.freeze([
   'PDP',
@@ -68,13 +115,31 @@ export function getDetectabilityBucket(coverageScore, detectability) {
 /**
  * Compute statutory and effective sub-minimum character target heights in mm.
  */
-export function computeTargetCharHeightsMm(pdpAreaSqCm) {
+export function getDeclarationOpticalProfile(fieldType = null) {
+  const key = fieldType ? String(fieldType).trim().toLowerCase() : null;
+  if (key && DECLARATION_OPTICAL_PROFILES[key]) {
+    return DECLARATION_OPTICAL_PROFILES[key];
+  }
+  return {
+    targetScaleFactor: 0.7,
+    minFloorMm: 1.0,
+    blurExponent: 1.0,
+    contrastExponent: 1.0,
+    glareExponent: 1.0,
+    curvatureExponent: 1.0,
+  };
+}
+
+export function computeTargetCharHeightsMm(pdpAreaSqCm, fieldType = null) {
   const hasValidArea =
     typeof pdpAreaSqCm === 'number' && Number.isFinite(pdpAreaSqCm) && pdpAreaSqCm > 0;
   const statutoryMinCharMm = hasValidArea
     ? requiredMinFontHeightMm(pdpAreaSqCm)
     : FALLBACK_STATUTORY_MIN_MM;
-  const effectiveTargetCharMm = Number(Math.max(1.0, 0.7 * statutoryMinCharMm).toFixed(4));
+  const profile = getDeclarationOpticalProfile(fieldType);
+  const effectiveTargetCharMm = Number(
+    Math.max(profile.minFloorMm ?? 1.0, (profile.targetScaleFactor ?? 0.7) * statutoryMinCharMm).toFixed(4)
+  );
   return { statutoryMinCharMm, effectiveTargetCharMm };
 }
 
@@ -314,7 +379,8 @@ function normalizeViewRegionCells(view, ablationFlags = {}) {
   });
 }
 
-function evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlags = {}) {
+function evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlags = {}, fieldType = null) {
+  const profile = getDeclarationOpticalProfile(fieldType);
   const cov = cell.coverageScore;
   if (cov <= 0) {
     return {
@@ -349,31 +415,50 @@ function evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlag
     reasons.push('UNCALIBRATED_SCALE');
   }
 
-  const fBlur = clamp(cell.blurScore / 110.0, 0.15, 1.0);
+  const fBlur = Math.pow(clamp(cell.blurScore / 110.0, 0.15, 1.0), profile.blurExponent ?? 1.0);
   if (fBlur < 0.72) reasons.push('HIGH_BLUR');
 
-  const fGlare = clamp(1 - 1.6 * cell.glareRatio, 0.05, 1.0);
+  const fGlare = Math.pow(clamp(1 - 1.6 * cell.glareRatio, 0.05, 1.0), profile.glareExponent ?? 1.0);
   if (fGlare < 0.72) reasons.push('GLARE_OCCLUSION');
 
   const fShadow = clamp(1 - 1.3 * cell.shadowRatio, 0.10, 1.0);
   if (fShadow < 0.72) reasons.push('SHADOW_OCCLUSION');
 
-  const fContrast = clamp(cell.contrastScore / 0.25, 0.15, 1.0);
+  const fContrast = Math.pow(clamp(cell.contrastScore / 0.25, 0.15, 1.0), profile.contrastExponent ?? 1.0);
   if (fContrast < 0.72) reasons.push('LOW_CONTRAST');
 
   const angleRad = degToRad(Math.min(75, Math.abs(cell.perspectiveAngleDeg)));
-  const fGeom = Math.max(0.2, Math.cos(angleRad)) * (1 - 0.45 * cell.curvaturePenalty);
+  const geomBase = Math.max(0.2, Math.cos(angleRad)) * (1 - 0.45 * cell.curvaturePenalty);
+  const fGeom = Math.pow(clamp(geomBase, 0.1, 1.0), profile.curvatureExponent ?? 1.0);
   if (fGeom < 0.72) reasons.push('GEOMETRIC_DISTORTION');
 
-  const detectability = clamp(
-    cov * fRes * fBlur * fGlare * fShadow * fContrast * fGeom,
-    0,
-    1
-  );
+  const rawProduct = clamp(cov * fRes * fBlur * fGlare * fShadow * fContrast * fGeom, 0, 1);
+  const minFactor = Math.min(fRes, fBlur, fGlare, fShadow, fContrast, fGeom);
+  const geoMean = Math.pow(Math.max(1e-4, fRes * fBlur * fGlare * fShadow * fContrast * fGeom), 1 / 6);
+
+  let detectability;
+  if (ablationFlags.useCalibratedDetectability === false) {
+    detectability = rawProduct;
+  } else {
+    const w = CALIBRATED_DETECTABILITY_MODEL.weights;
+    const b = CALIBRATED_DETECTABILITY_MODEL.intercept;
+    const logit =
+      (w.fRes || 0) * fRes +
+      (w.fBlur || 0) * fBlur +
+      (w.fGlare || 0) * fGlare +
+      (w.fShadow || 0) * fShadow +
+      (w.fContrast || 0) * fContrast +
+      (w.fGeom || 0) * fGeom +
+      (w.minFactor || 0) * minFactor +
+      (w.geoMean || 0) * geoMean +
+      b;
+    detectability = clamp(cov * sigmoid(logit), 0, 1);
+  }
 
   return {
     cov,
     detectability: Number(detectability.toFixed(4)),
+    rawOpticalScore: Number(rawProduct.toFixed(4)),
     factors: {
       fRes: Number(fRes.toFixed(4)),
       fBlur: Number(fBlur.toFixed(4)),
@@ -381,6 +466,7 @@ function evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlag
       fShadow: Number(fShadow.toFixed(4)),
       fContrast: Number(fContrast.toFixed(4)),
       fGeom: Number(fGeom.toFixed(4)),
+      minFactor: Number(minFactor.toFixed(4)),
     },
     reasons,
   };
@@ -398,7 +484,7 @@ export function computePanelDetectabilityMap({
   ablationFlags = {},
 }) {
   const normPanel = String(panelType || 'PDP').toUpperCase();
-  const { statutoryMinCharMm, effectiveTargetCharMm } = computeTargetCharHeightsMm(pdpAreaSqCm);
+  const { statutoryMinCharMm, effectiveTargetCharMm } = computeTargetCharHeightsMm(pdpAreaSqCm, fieldType);
   const panelViews = (views || []).filter(
     (v) => String(v.panelType || v.panel_type || 'PDP').toUpperCase() === normPanel
   );
@@ -461,11 +547,12 @@ export function computePanelDetectabilityMap({
       let maxFineTextEdgeDensity = 0;
       let totalMatchedBlocks = 0;
       let bestCellReasons = [];
+      let bestCellFactors = null;
       let bestCellD = -1;
 
       for (const vc of viewCellsList) {
         const cell = vc.cells[idx];
-        const evalRes = evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlags);
+        const evalRes = evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlags, fieldType);
         maxCov = Math.max(maxCov, evalRes.cov);
         totalMatchedBlocks += cell.matchedBlockCount;
         maxFineTextEdgeDensity = Math.max(maxFineTextEdgeDensity, cell.fineTextEdgeDensity);
@@ -482,6 +569,7 @@ export function computePanelDetectabilityMap({
         if (evalRes.detectability > bestCellD) {
           bestCellD = evalRes.detectability;
           bestCellReasons = evalRes.reasons;
+          bestCellFactors = evalRes.factors;
         }
       }
 
@@ -516,6 +604,7 @@ export function computePanelDetectabilityMap({
         localPxPerMm: bestPxPerMm,
         fineTextEdgeDensity: Number(maxFineTextEdgeDensity.toFixed(4)),
         matchedBlockCount: totalMatchedBlocks,
+        factors: bestCellFactors,
         reasons: bestCellReasons,
       });
     }
@@ -544,6 +633,10 @@ export function computePanelDetectabilityMap({
     statusBucket,
     uncapturedFraction,
     lowDetectabilityReasons,
+    calibrationModelVersion:
+      ablationFlags.useCalibratedDetectability === false
+        ? 'naive_uncalibrated_product'
+        : CALIBRATED_DETECTABILITY_MODEL.modelVersion,
   };
 }
 
