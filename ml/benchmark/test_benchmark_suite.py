@@ -250,3 +250,15 @@ def test_cli_json_stdout_contract_for_backend():
     assert payload["synthetic"]["sampleCount"] == 4
     assert payload["synthetic"]["metrics"]["extractionF1"] is not None
     assert "environmentMeta" in payload
+
+
+def test_100_product_benchmark_manifest_diversity():
+    from real_world_benchmark_100 import _build_100_products_and_scenes, CATEGORIES, STRATA_SPEC
+
+    scenarios, intrinsics, _ = _build_100_products_and_scenes()
+    assert len(scenarios) == 100
+    assert len(CATEGORIES) == 12
+    assert len(STRATA_SPEC) == 10
+    assert intrinsics["is_calibrated"] is True
+    assert intrinsics["rms_reprojection_error_px"] < 2.0
+    assert len({s["product_name"] for s in scenarios}) == 100

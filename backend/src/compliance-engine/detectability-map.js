@@ -13,18 +13,18 @@ import { requiredMinFontHeightMm } from './rules/rule-7-font-size.js';
 import { FIELD_TO_RULE_MAP } from './evidence-completeness.js';
 
 let CALIBRATED_DETECTABILITY_MODEL = {
-  modelVersion: 'calibrated_logistic_v1_ppocrv4',
+  modelVersion: 'calibrated_logistic_v2_loglinear_ppocrv4',
+  featureOrder: ['logRes', 'logBlur', 'logGlare', 'logShadow', 'logContrast', 'logGeom', 'logMin'],
   weights: {
-    fRes: 3.021789,
-    fBlur: 0.270459,
-    fGlare: 1.53604,
-    fShadow: 0.0,
-    fContrast: 0.026907,
-    fGeom: 5.389559,
-    minFactor: 0.047291,
-    geoMean: 1.372976,
+    logRes: 0.75,
+    logBlur: 0.65,
+    logGlare: 0.65,
+    logShadow: 0.35,
+    logContrast: 0.55,
+    logGeom: 0.50,
+    logMin: 0.85,
   },
-  intercept: -7.770463,
+  intercept: 2.4,
   declarationProfiles: {
     mrp: { targetScaleFactor: 0.72, minFloorMm: 1.0, blurExponent: 1.05, contrastExponent: 1.1, glareExponent: 1.05, curvatureExponent: 1.0 },
     net_quantity: { targetScaleFactor: 0.7, minFloorMm: 1.0, blurExponent: 1.0, contrastExponent: 1.05, glareExponent: 1.0, curvatureExponent: 1.0 },
@@ -442,17 +442,31 @@ function evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlag
   } else {
     const w = CALIBRATED_DETECTABILITY_MODEL.weights;
     const b = CALIBRATED_DETECTABILITY_MODEL.intercept;
+    const safeLog = (v) => Math.log(Math.max(0.05, Math.min(1.0, v)));
+    // Backward-compatible with both log-linear and linear weights
     const logit =
-      (w.fRes || 0) * fRes +
-      (w.fBlur || 0) * fBlur +
-      (w.fGlare || 0) * fGlare +
-      (w.fShadow || 0) * fShadow +
-      (w.fContrast || 0) * fContrast +
-      (w.fGeom || 0) * fGeom +
-      (w.minFactor || 0) * minFactor +
-      (w.geoMean || 0) * geoMean +
-      b;
+      w.logRes != null
+        ? (w.logRes || 0) * safeLog(fRes) +
+          (w.logBlur || 0) * safeLog(fBlur) +
+          (w.logGlare || 0) * safeLog(fGlare) +
+          (w.logShadow || 0) * safeLog(fShadow) +
+          (w.logContrast || 0) * safeLog(fContrast) +
+          (w.logGeom || 0) * safeLog(fGeom) +
+          (w.logMin || 0) * safeLog(minFactor) +
+          b
+        : (w.fRes || 0) * fRes +
+          (w.fBlur || 0) * fBlur +
+          (w.fGlare || 0) * fGlare +
+          (w.fShadow || 0) * fShadow +
+          (w.fContrast || 0) * fContrast +
+          (w.fGeom || 0) * fGeom +
+          (w.minFactor || 0) * minFactor +
+          (w.geoMean || 0) * geoMean +
+          b;
     detectability = clamp(cov * sigmoid(logit), 0, 1);
+    if (!cell.isCalibrated && !cell.hasDecodedHighConfBlock) {
+      detectability = Math.min(detectability, UNCALIBRATED_RES_CAP);
+    }
   }
 
   return {

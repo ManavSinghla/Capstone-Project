@@ -385,4 +385,41 @@ describe('Features 3 & 8 — Adaptive Capture Optimization & Stateful Terminatio
     assert.equal(resolved.evidenceSufficient, true);
     assert.deepEqual(resolved.unresolvedDeclarations, []);
   });
+
+  test('computes dynamic optical/history-aware capture benefits rather than static constants', () => {
+    const baseNegEv = {
+      mrp: { state: NegativeEvidenceState.PRESENT_VERIFIED, applicablePanels: ['PDP'] },
+      net_quantity: { state: NegativeEvidenceState.PRESENT_VERIFIED, applicablePanels: ['PDP'] },
+      mfg_date: { state: NegativeEvidenceState.UNREADABLE, applicablePanels: ['PDP'], validatedDetectability: 0.28, lowQualityCellFraction: 0.5 },
+      manufacturer: { state: NegativeEvidenceState.NOT_CAPTURED, applicablePanels: ['PDP', 'BACK'] },
+    };
+
+    const crispPrior = evaluateAdaptiveCaptureAndTermination({
+      negativeEvidence: baseNegEv,
+      measurementIntervals: [{ fieldType: 'min_statutory', isValid: true, estimatedMm: 2.52, requiredMinMm: 2.5, lowerBoundMm: 2.1, upperBoundMm: 2.95, verdict: RuleStatus.NEEDS_REVIEW }],
+      views: [{ imageId: 'v1', panelType: 'PDP', quality: { blurScore: 185, glarePercentage: 1, localContrastMean: 0.48 }, localCalibration: { is_calibrated: true, is_valid: true } }],
+      capturesUsed: 1,
+      captureBudget: 6,
+      localCalibration: { is_calibrated: true, is_valid: true, method: 'ARUCO_MARKER' },
+    });
+
+    const degradedPrior = evaluateAdaptiveCaptureAndTermination({
+      negativeEvidence: baseNegEv,
+      measurementIntervals: [{ fieldType: 'min_statutory', isValid: true, estimatedMm: 2.52, requiredMinMm: 2.5, lowerBoundMm: 2.1, upperBoundMm: 2.95, verdict: RuleStatus.NEEDS_REVIEW }],
+      views: [
+        { imageId: 'v1', panelType: 'PDP', quality: { blurScore: 35, glarePercentage: 38, localContrastMean: 0.14 }, localCalibration: { is_calibrated: false, is_valid: false } },
+        { imageId: 'v2', panelType: 'PDP', quality: { blurScore: 30, glarePercentage: 40, localContrastMean: 0.12 }, localCalibration: { is_calibrated: false, is_valid: false } },
+      ],
+      priorRecommendations: [{ actionType: ActionType.RECAPTURE_REGION, targetPanel: 'PDP' }],
+      capturesUsed: 2,
+      captureBudget: 6,
+      localCalibration: { is_calibrated: false, is_valid: false, method: 'UNCALIBRATED' },
+    });
+
+    const crispRec = crispPrior.captureRecommendations.find((r) => r.actionType === ActionType.CAPTURE_PANEL);
+    const degRec = degradedPrior.captureRecommendations.find((r) => r.actionType === ActionType.CAPTURE_PANEL);
+    assert.ok(crispRec && degRec);
+    assert.notEqual(crispRec.expectedDetectabilityGain, degRec.expectedDetectabilityGain);
+    assert.ok(crispRec.expectedDetectabilityGain > degRec.expectedDetectabilityGain);
+  });
 });

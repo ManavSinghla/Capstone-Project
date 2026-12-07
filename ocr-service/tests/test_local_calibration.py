@@ -264,3 +264,133 @@ def test_calibrate_and_rectify_endpoint():
     assert other_body["local_calibration"]["is_calibrated"] is False
     assert other_body["rectification_applied"] is False
     assert other_body["rectified_preview_b64"] is None
+
+
+def _make_distorted_chessboard_views() -> tuple[list[np.ndarray], np.ndarray, np.ndarray]:
+    """Generate multi-view chessboard images under known barrel distortion (k1 = -0.32)."""
+    w, h = 640, 480
+    K_true = np.array([[580.0, 0.0, 320.0], [0.0, 580.0, 240.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    D_true = np.array([-0.32, 0.11, 0.0, 0.0, 0.0], dtype=np.float64)
+
+    board = np.full((360, 480, 3), 245, dtype=np.uint8)
+    sq = 40
+    # 10x7 squares => 9x6 inner corners
+    for r in range(7):
+        for c in range(10):
+            if (r + c) % 2 == 0:
+                x0, y0 = 40 + c * sq, 40 + r * sq
+                board[y0:y0 + sq, x0:x0 + sq] = (15, 15, 15)
+
+    poses = [
+        (0.0, 0.0, 0.0),
+        (0.06, -0.05, 0.04),
+        (-0.07, 0.04, -0.05),
+        (0.04, 0.07, 0.02),
+        (-0.05, -0.06, -0.03),
+    ]
+    views: list[np.ndarray] = []
+    # Inverse warp to synthesize realistic radial barrel distortion
+    map_x, map_y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    xn = (map_x - K_true[0, 2]) / K_true[0, 0]
+    yn = (map_y - K_true[1, 2]) / K_true[1, 1]
+    r2 = xn * xn + yn * yn
+    # Inverse radial expansion factor so forward barrel distortion matches k1=-0.32
+    inv_rad = 1.0 / np.maximum(0.35, 1.0 + D_true[0] * r2 + D_true[1] * r2 * r2)
+    src_x = (xn * inv_rad * K_true[0, 0] + K_true[0, 2]).astype(np.float32)
+    src_y = (yn * inv_rad * K_true[1, 1] + K_true[1, 2]).astype(np.float32)
+
+    for rx, ry, rz in poses:
+        canvas = np.full((h, w, 3), 235, dtype=np.uint8)
+        src_pts = np.float32([[0, 0], [480, 0], [480, 360], [0, 360]])
+        dst_pts = np.float32([
+            [90 + rx * 280, 70 + ry * 240],
+            [550 - rz * 260, 68 - ry * 220],
+            [560 + rz * 220, 415 - rx * 200],
+            [82 - rx * 200, 412 + ry * 220],
+        ])
+        hom = cv2.getPerspectiveTransform(src_pts, dst_pts)
+        warped_board = cv2.warpPerspective(board, hom, (w, h), borderValue=(235, 235, 235))
+        distorted = cv2.remap(warped_board, src_x, src_y, cv2.INTER_LINEAR, borderValue=(235, 235, 235))
+        views.append(distorted)
+
+    return views, K_true, D_true
+
+
+def test_chessboard_camera_calibration_and_lens_undistortion():
+    from app.preprocessing.camera_intrinsics import (
+        calibrate_camera_from_chessboards,
+        estimate_plumbline_radial_distortion,
+        undistort_image_with_intrinsics,
+    )
+
+    views, _, _ = _make_distorted_chessboard_views()
+    intr = calibrate_camera_from_chessboards(views, pattern_size=(9, 6), square_size_mm=20.0)
+    assert intr["is_calibrated"] is True
+    assert intr["views_used"] >= 4
+    assert intr["rms_reprojection_error_px"] < 2.0
+    assert intr["distortion_coefficients"][0] < -0.10  # detects negative barrel k1
+
+    undist, meta = undistort_image_with_intrinsics(views[0], intr)
+    assert meta["undistortion_applied"] is True
+    assert meta["mean_radial_shift_px"] > 1.0
+
+    # Verify plumb-line residual drops cleanly after lens undistortion & metadata propagates
+    plumb_dist = estimate_plumbline_radial_distortion(views[0])
+    plumb_undist = estimate_plumbline_radial_distortion(undist)
+    assert plumb_undist["plumbline_residual_px"] <= plumb_dist["plumbline_residual_px"] + 0.5
+
+    planar = _make_tilted_planar_package()
+    cal = calibrate_local_geometry(
+        planar,
+        scale_factor=1.0,
+        package_height_cm=15.0,
+        package_width_cm=10.0,
+        package_shape="RECTANGULAR",
+        camera_intrinsics=intr,
+    )
+    assert cal["intrinsics_calibrated"] is True
+    assert cal["intrinsics_rms_px"] == intr["rms_reprojection_error_px"]
+
+
+def test_calibrate_camera_endpoint_and_process_image_intrinsics():
+    import json
+
+    app.state.ocr_engine = MockOCREngine()
+    app.state.engine_name = "mock"
+    app.state.is_mock = True
+    client = TestClient(app)
+
+    views, _, _ = _make_distorted_chessboard_views()
+    files_payload = []
+    for i, v in enumerate(views):
+        ok, buf = cv2.imencode(".png", v)
+        assert ok
+        files_payload.append(("files", (f"cb_{i}.png", buf.tobytes(), "image/png")))
+
+    cal_resp = client.post(
+        "/api/v1/ocr/calibrate-camera",
+        files=files_payload,
+        data={"pattern_cols": "9", "pattern_rows": "6", "square_size_mm": "20.0"},
+    )
+    assert cal_resp.status_code == 200
+    cal_body = cal_resp.json()
+    assert cal_body["is_calibrated"] is True
+    assert cal_body["rms_reprojection_error_px"] < 2.0
+
+    planar = _make_tilted_planar_package()
+    _, pbuf = cv2.imencode(".jpg", planar)
+    ocr_resp = client.post(
+        "/api/v1/ocr/process-image",
+        files={"file": ("pkg.jpg", pbuf.tobytes(), "image/jpeg")},
+        data={
+            "panel_type": "PDP",
+            "package_shape": "RECTANGULAR",
+            "package_height_cm": "15",
+            "package_width_cm": "10",
+            "camera_intrinsics": json.dumps(cal_body),
+        },
+    )
+    assert ocr_resp.status_code == 200
+    body = ocr_resp.json()
+    assert body["local_calibration"]["intrinsics_calibrated"] is True
+    assert body["local_calibration"]["intrinsics_rms_px"] == cal_body["rms_reprojection_error_px"]

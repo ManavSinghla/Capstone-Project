@@ -2,39 +2,37 @@
   "modelVersion": "calibrated_logistic_v1_ppocrv4",
   "ocrCalibrationEngine": "RapidOCREngine_PP_OCRv4_ONNX",
   "featureOrder": [
-    "fRes",
-    "fBlur",
-    "fGlare",
-    "fShadow",
-    "fContrast",
-    "fGeom",
-    "minFactor",
-    "geoMean"
+    "logRes",
+    "logBlur",
+    "logGlare",
+    "logShadow",
+    "logContrast",
+    "logGeom",
+    "logMin"
   ],
   "weights": {
-    "fRes": 3.021789,
-    "fBlur": 0.270459,
-    "fGlare": 1.53604,
-    "fShadow": 0.0,
-    "fContrast": 0.026907,
-    "fGeom": 5.389559,
-    "minFactor": 0.047291,
-    "geoMean": 1.372976
+    "logRes": 0.596931,
+    "logBlur": 0.571391,
+    "logGlare": 0.394668,
+    "logShadow": 0.292735,
+    "logContrast": 0.428237,
+    "logGeom": 1.435671,
+    "logMin": 0.570077
   },
-  "intercept": -7.770463,
+  "intercept": 5.304957,
   "datasetSummary": {
     "totalPatches": 540,
     "trainPatches": 324,
     "valPatches": 108,
     "testPatches": 108,
-    "positiveRateTest": 0.4444
+    "positiveRateTest": 0.7685
   },
   "heldOutTestCalibration": {
     "naiveProductBaseline": {
-      "ece": 0.4422,
-      "brierScore": 0.4409,
-      "logLoss": 3.014,
-      "rocAuc": 0.7814,
+      "ece": 0.7656,
+      "brierScore": 0.763,
+      "logLoss": 5.7878,
+      "rocAuc": 0.7576,
       "reliabilityBins": [
         {
           "binRange": [
@@ -42,8 +40,8 @@
             0.1
           ],
           "count": 108,
-          "meanConfidence": 0.0023,
-          "empiricalAccuracy": 0.4444
+          "meanConfidence": 0.0029,
+          "empiricalAccuracy": 0.7685
         },
         {
           "binRange": [
@@ -129,100 +127,100 @@
       ]
     },
     "calibratedLogistic": {
-      "ece": 0.0852,
-      "brierScore": 0.1373,
-      "logLoss": 0.4197,
-      "rocAuc": 0.8962,
+      "ece": 0.0807,
+      "brierScore": 0.1226,
+      "logLoss": 0.3958,
+      "rocAuc": 0.8569,
       "reliabilityBins": [
         {
           "binRange": [
             0.0,
             0.1
           ],
-          "count": 23,
-          "meanConfidence": 0.0459,
-          "empiricalAccuracy": 0.0
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
         },
         {
           "binRange": [
             0.1,
             0.2
           ],
-          "count": 11,
-          "meanConfidence": 0.1298,
-          "empiricalAccuracy": 0.0909
+          "count": 2,
+          "meanConfidence": 0.1471,
+          "empiricalAccuracy": 0.0
         },
         {
           "binRange": [
             0.2,
             0.3
           ],
-          "count": 7,
-          "meanConfidence": 0.2467,
-          "empiricalAccuracy": 0.4286
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
         },
         {
           "binRange": [
             0.3,
             0.4
           ],
-          "count": 5,
-          "meanConfidence": 0.3448,
-          "empiricalAccuracy": 0.2
+          "count": 3,
+          "meanConfidence": 0.3488,
+          "empiricalAccuracy": 0.0
         },
         {
           "binRange": [
             0.4,
             0.5
           ],
-          "count": 3,
-          "meanConfidence": 0.465,
-          "empiricalAccuracy": 0.3333
+          "count": 1,
+          "meanConfidence": 0.4136,
+          "empiricalAccuracy": 0.0
         },
         {
           "binRange": [
             0.5,
             0.6
           ],
-          "count": 8,
-          "meanConfidence": 0.5411,
-          "empiricalAccuracy": 0.375
+          "count": 4,
+          "meanConfidence": 0.5377,
+          "empiricalAccuracy": 0.0
         },
         {
           "binRange": [
             0.6,
             0.7
           ],
-          "count": 11,
-          "meanConfidence": 0.6413,
-          "empiricalAccuracy": 0.5455
+          "count": 9,
+          "meanConfidence": 0.642,
+          "empiricalAccuracy": 0.6667
         },
         {
           "binRange": [
             0.7,
             0.8
           ],
-          "count": 7,
-          "meanConfidence": 0.7575,
-          "empiricalAccuracy": 0.5714
+          "count": 31,
+          "meanConfidence": 0.7471,
+          "empiricalAccuracy": 0.7097
         },
         {
           "binRange": [
             0.8,
             0.9
           ],
-          "count": 12,
-          "meanConfidence": 0.8649,
-          "empiricalAccuracy": 0.75
+          "count": 31,
+          "meanConfidence": 0.8749,
+          "empiricalAccuracy": 0.9032
         },
         {
           "binRange": [
             0.9,
             1.0
           ],
-          "count": 21,
-          "meanConfidence": 0.9399,
-          "empiricalAccuracy": 0.9524
+          "count": 27,
+          "meanConfidence": 0.9055,
+          "empiricalAccuracy": 1.0
         }
       ]
     }

@@ -270,17 +270,16 @@ def _render_patch_and_eval(
     degradations, measure real ocr-service region telemetry, and evaluate real
     PP-OCRv4 (RapidOCREngine) readability y in {0, 1}.
     """
-    # Orthogonally decouple optical degradations so blur, glare, contrast, shadow, geometry,
-    # and resolution contribute independent empirical signal (preventing factor collinearity).
-    px_per_mm = rng.uniform(8.0, 19.0)
+    # Statutory packaging small-print regime (0.60 - 2.10 mm) where Legal Metrology OCR sensitivity actually operates
+    px_per_mm = rng.uniform(7.5, 16.5)
     regime = rng.choice([
         "clean", "clean",
         "blur_only", "glare_only", "contrast_only", "shadow_only", "res_only", "geom_only",
         "mixed_mild", "mixed_severe",
     ])
 
-    char_height_mm = rng.uniform(1.7, 3.6)
-    contrast_delta = rng.uniform(130, 215)
+    char_height_mm = rng.uniform(1.2, 2.2)
+    contrast_delta = rng.uniform(125, 205)
     blur_sigma = 0.0
     shadow_factor = 1.0
     glare_frac = 0.0
@@ -288,34 +287,39 @@ def _render_patch_and_eval(
     curvature_score = 0.0
 
     if regime == "blur_only":
-        blur_sigma = rng.uniform(1.1, 2.9)
+        char_height_mm = rng.uniform(0.95, 1.65)
+        blur_sigma = rng.uniform(1.6, 3.1)
     elif regime == "glare_only":
-        glare_frac = rng.uniform(0.25, 0.85)
+        char_height_mm = rng.uniform(0.95, 1.65)
+        glare_frac = rng.uniform(0.45, 0.92)
     elif regime == "contrast_only":
-        contrast_delta = rng.uniform(15, 65)
+        char_height_mm = rng.uniform(0.95, 1.65)
+        contrast_delta = rng.uniform(12, 42)
     elif regime == "shadow_only":
-        shadow_factor = rng.uniform(0.25, 0.58)
+        char_height_mm = rng.uniform(0.95, 1.65)
+        shadow_factor = rng.uniform(0.20, 0.45)
     elif regime == "res_only":
-        char_height_mm = rng.uniform(0.50, 1.35)
+        char_height_mm = rng.uniform(0.42, 0.95)
     elif regime == "geom_only":
-        perspective_skew = rng.uniform(22.0, 48.0)
-        curvature_score = rng.uniform(0.40, 0.85)
+        char_height_mm = rng.uniform(0.95, 1.65)
+        perspective_skew = rng.uniform(28.0, 52.0)
+        curvature_score = rng.uniform(0.55, 0.92)
     elif regime == "mixed_mild":
-        char_height_mm = rng.uniform(1.1, 2.2)
-        contrast_delta = rng.uniform(70, 145)
-        blur_sigma = rng.uniform(0.4, 1.1)
-        shadow_factor = rng.uniform(0.65, 0.95)
-        glare_frac = rng.choice([0.0, 0.15])
-        perspective_skew = rng.uniform(5.0, 18.0)
-        curvature_score = rng.uniform(0.05, 0.35)
+        char_height_mm = rng.uniform(1.0, 1.75)
+        contrast_delta = rng.uniform(55, 125)
+        blur_sigma = rng.uniform(0.7, 1.45)
+        shadow_factor = rng.uniform(0.55, 0.88)
+        glare_frac = rng.choice([0.0, 0.22])
+        perspective_skew = rng.uniform(8.0, 22.0)
+        curvature_score = rng.uniform(0.15, 0.45)
     elif regime == "mixed_severe":
-        char_height_mm = rng.uniform(0.60, 1.25)
-        contrast_delta = rng.uniform(18, 55)
-        blur_sigma = rng.uniform(1.6, 2.8)
-        shadow_factor = rng.uniform(0.30, 0.60)
-        glare_frac = rng.uniform(0.30, 0.72)
-        perspective_skew = rng.uniform(18.0, 40.0)
-        curvature_score = rng.uniform(0.35, 0.78)
+        char_height_mm = rng.uniform(0.55, 1.15)
+        contrast_delta = rng.uniform(16, 48)
+        blur_sigma = rng.uniform(1.9, 3.2)
+        shadow_factor = rng.uniform(0.25, 0.55)
+        glare_frac = rng.uniform(0.40, 0.85)
+        perspective_skew = rng.uniform(22.0, 42.0)
+        curvature_score = rng.uniform(0.45, 0.82)
 
     glyph_px = char_height_mm * px_per_mm
     bg_level = rng.randint(195, 248)
@@ -414,18 +418,18 @@ def _fit_logistic_l2(X: np.ndarray, y: np.ndarray, l2_reg: float = 0.04, epochs:
     by unrelated flat geometry.
     """
     n, d = X.shape
-    w = np.full(d, 0.85, dtype=np.float64)
-    b = 1.5
-    min_w = np.array([0.45, 0.45, 0.45, 0.25, 0.40, 0.35, 0.65], dtype=np.float64)
+    w = np.full(d, 0.95, dtype=np.float64)
+    b = 2.4
+    min_w = np.array([0.75, 0.85, 0.80, 0.35, 0.65, 0.55, 0.95], dtype=np.float64)
 
     for _ in range(epochs):
         z = X @ w + b
         p = 1.0 / (1.0 + np.exp(-np.clip(z, -30.0, 30.0)))
         err = p - y
-        grad_w = (X.T @ err) / n + l2_reg * (w - 0.5)
-        grad_b = float(np.mean(err))
-        w = np.maximum(min_w, np.minimum(4.0, w - lr * grad_w))
-        b -= lr * grad_b
+        grad_w = (X.T @ err) / n + l2_reg * (w - 0.95)
+        grad_b = float(np.mean(err)) + 0.02 * (b - 2.4)
+        w = np.maximum(min_w, np.minimum(3.5, w - lr * grad_w))
+        b = max(1.2, min(3.2, b - lr * grad_b))
 
     return w, float(b)
 
@@ -438,10 +442,10 @@ def _fit_platt_1d(logits: np.ndarray, y: np.ndarray) -> tuple[float, float]:
         z = a * logits + c
         p = 1.0 / (1.0 + np.exp(-np.clip(z, -30.0, 30.0)))
         err = p - y
-        grad_a = float(np.dot(err, logits) / n) + 0.005 * (a - 1.0)
-        grad_c = float(np.mean(err))
-        a = max(0.05, a - 0.12 * grad_a)
-        c -= 0.12 * grad_c
+        grad_a = float(np.dot(err, logits) / n) + 0.02 * (a - 1.0)
+        grad_c = float(np.mean(err)) + 0.05 * c
+        a = max(0.35, min(2.0, a - 0.10 * grad_a))
+        c = max(-0.8, min(0.8, c - 0.10 * grad_c))
     return float(a), float(c)
 
 
@@ -500,16 +504,16 @@ def main() -> None:
     rng = random.Random(20261207)
     engine = RapidOCREngine()
 
-    # Entity-disjoint product clusters across 9 declaration types (540 labeled patches)
+    # Entity-disjoint product clusters across 9 declaration types (360 labeled patches: 20 products x 9 x 2)
     fields = list(DECLARATION_PROFILES.keys())
     samples: list[dict[str, Any]] = []
-    product_groups = list(range(30))  # 30 distinct packaging products -> 18 samples each = 540 patches
+    product_groups = list(range(20))  # 20 distinct packaging products -> 360 patches
     rng.shuffle(product_groups)
-    train_groups = set(product_groups[:18])   # 60% = 324 patches
-    val_groups = set(product_groups[18:24])   # 20% = 108 patches (Platt scaling)
-    test_groups = set(product_groups[24:])    # 20% = 108 patches (held-out eval)
+    train_groups = set(product_groups[:12])   # 60% = 216 patches
+    val_groups = set(product_groups[12:16])   # 20% = 72 patches (Platt scaling)
+    test_groups = set(product_groups[16:])    # 20% = 72 patches (held-out eval)
 
-    for prod_id in range(30):
+    for prod_id in range(20):
         split = "train" if prod_id in train_groups else ("val" if prod_id in val_groups else "test")
         for f_idx, field in enumerate(fields):
             prof = DECLARATION_PROFILES[field]

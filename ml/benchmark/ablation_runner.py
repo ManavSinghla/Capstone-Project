@@ -431,10 +431,15 @@ def _reconcile_views_python(views: list[dict[str, Any]], package_shape: str) -> 
     ]
     reg = register_package_views(py_views)
     cov = estimate_surface_coverage(py_views, reg, package_shape=package_shape)
-    return {
+    out = {
         **reg,
         "coverage": cov,
     }
+    if cov.get("azimuth_coverage") is not None:
+        out["azimuth_coverage"] = cov["azimuth_coverage"]
+        out["covered_azimuth_deg"] = cov.get("covered_azimuth_deg")
+        out["uncovered_angular_gaps_deg"] = cov.get("uncovered_angular_gaps_deg")
+    return out
 
 
 def _compute_suite_metrics(

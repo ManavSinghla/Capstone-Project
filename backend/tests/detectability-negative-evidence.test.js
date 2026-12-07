@@ -112,7 +112,7 @@ describe('Feature 1 — Declaration-Specific Detectability Map', () => {
     });
 
     assert.equal(map.statutoryMinCharMm, 2.5);
-    assert.equal(map.expectedMinCharMm, 1.75); // max(1.0, 0.7 * 2.5)
+    assert.equal(map.expectedMinCharMm, 1.8); // max(1.0, 0.72 * 2.5) declaration-specific MRP scale
     assert.ok(map.overallDetectability <= 0.55, `Uncalibrated detectability must be <= 0.55, got ${map.overallDetectability}`);
     assert.equal(map.statusBucket, DetectabilityBucket.YELLOW);
     assert.ok(map.lowDetectabilityReasons.includes('UNCALIBRATED_SCALE'));
@@ -420,5 +420,81 @@ describe('Feature 2 — 7-State Negative Evidence Engine & Compliance Gate', () 
     const mrpEval = res.evaluations.find((e) => e.ruleCode === 'RULE_6_1_E_MRP');
     assert.equal(mrpEval.status, RuleStatus.NON_COMPLIANT);
     assert.equal(res.negativeEvidence, undefined);
+  });
+
+  test('uses genuinely declaration-specific target character heights and optical sensitivities', () => {
+    const view = {
+      imageId: 'img-decl-diff',
+      panelType: 'PDP',
+      localCalibration: { is_calibrated: true, is_valid: true, method: 'ARUCO_MARKER', global_px_per_mm: 12 },
+      regionTelemetry: makeUniformCells({ blur: 70, glare: 0.1, shadow: 0, contrast: 0.18, pxPerMm: 12 }),
+    };
+    const mrpMap = computePanelDetectabilityMap({ views: [view], fieldType: 'mrp', pdpAreaSqCm: 150, panelType: 'PDP' });
+    const genMap = computePanelDetectabilityMap({ views: [view], fieldType: 'generic_name', pdpAreaSqCm: 150, panelType: 'PDP' });
+    const mfgMap = computePanelDetectabilityMap({ views: [view], fieldType: 'manufacturer', pdpAreaSqCm: 150, panelType: 'PDP' });
+
+    assert.notEqual(mrpMap.expectedMinCharMm, mfgMap.expectedMinCharMm);
+    assert.ok(genMap.expectedMinCharMm > mrpMap.expectedMinCharMm);
+    assert.ok(mrpMap.expectedMinCharMm > mfgMap.expectedMinCharMm);
+    assert.notEqual(genMap.overallDetectability, mfgMap.overallDetectability);
+  });
+
+  test('weak-region negative evidence rejects MISSING_CONFIRMED when 25% of panel is glared/blurred', () => {
+    const cleanPdpView = cleanPdp([], 20);
+    // Construct 16 cells where 12 cells are pristine (0.98) and 4 cells are severe glare/blur
+    const mixedCells = [];
+    for (let r = 0; r < 4; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        const isGlaredCorner = r >= 2 && c >= 2;
+        mixedCells.push({
+          row: r,
+          col: c,
+          u_min: c / 4,
+          v_min: r / 4,
+          u_max: (c + 1) / 4,
+          v_max: (r + 1) / 4,
+          blur_score: isGlaredCorner ? 18 : 190,
+          glare_ratio: isGlaredCorner ? 0.85 : 0.0,
+          shadow_ratio: 0.0,
+          contrast_score: isGlaredCorner ? 0.05 : 0.45,
+          local_px_per_mm: 20,
+          perspective_angle_deg: 0,
+          curvature_penalty: 0,
+          fine_text_edge_density: 0.01,
+          is_rectified: true,
+        });
+      }
+    }
+    const partialGlareBack = {
+      imageId: 'img-back-partial-glare',
+      panelType: 'BACK',
+      localCalibration: { is_calibrated: true, is_valid: true, method: 'ARUCO_MARKER', global_px_per_mm: 20 },
+      regionTelemetry: mixedCells,
+      textBlocks: [],
+    };
+    const res = evaluateNegativeEvidence({
+      declarations: {},
+      packageShape: 'RECTANGULAR',
+      views: [cleanPdpView, partialGlareBack],
+      pdpAreaSqCm: 150,
+      ruleVersions: DEFAULT_RULES,
+    });
+    assert.equal(res.byField.customer_care.state, NegativeEvidenceState.UNREADABLE);
+    assert.ok(res.byField.customer_care.worstCellDetectability < 0.35);
+    assert.ok(res.byField.customer_care.lowQualityCellFraction >= 0.25);
+
+    // Cylindrical uncalibrated views without measured >= 0.85 azimuth must fail completeness
+    const cylUncal = evaluateNegativeEvidence({
+      declarations: {},
+      packageShape: 'CYLINDRICAL',
+      views: [
+        { ...cleanPdp([], 20), localCalibration: { is_calibrated: false, is_valid: false, method: 'UNCALIBRATED' } },
+        { ...cleanBack([], 20), imageId: 'v2', panelType: 'SIDE_LEFT', localCalibration: { is_calibrated: false, is_valid: false, method: 'UNCALIBRATED' } },
+        { ...cleanBack([], 20), imageId: 'v3', panelType: 'SIDE_RIGHT', localCalibration: { is_calibrated: false, is_valid: false, method: 'UNCALIBRATED' } },
+      ],
+      pdpAreaSqCm: 150,
+      ruleVersions: DEFAULT_RULES,
+    });
+    assert.equal(cylUncal.byField.manufacturer.state, NegativeEvidenceState.NOT_CAPTURED);
   });
 });

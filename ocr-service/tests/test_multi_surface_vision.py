@@ -163,3 +163,34 @@ def test_ocr_endpoint_accepts_auto_panel_type():
     assert body["detected_panel_type"] in {"PDP", "BACK", "SIDE_LEFT", "TOP", "BOTTOM"}
     assert body["surface_map"]["panel_type"] == body["detected_panel_type"]
     assert body["text_blocks"][0]["panel_type"] == body["detected_panel_type"]
+
+
+def test_geometrically_registered_cylindrical_azimuth_coverage():
+    # 1. Three distinct uncalibrated cylindrical views must NOT blindly pass >= 0.85 azimuth coverage
+    uncal_views = [
+        {"image_id": "u1", "panel_type": "PDP", "quality": {"blur_score": 160}, "local_calibration": {"method": "UNCALIBRATED", "is_calibrated": False, "is_valid": False}},
+        {"image_id": "u2", "panel_type": "SIDE_RIGHT", "quality": {"blur_score": 160}, "local_calibration": {"method": "UNCALIBRATED", "is_calibrated": False, "is_valid": False}},
+        {"image_id": "u3", "panel_type": "BACK", "quality": {"blur_score": 160}, "local_calibration": {"method": "UNCALIBRATED", "is_calibrated": False, "is_valid": False}},
+    ]
+    cov_uncal = estimate_surface_coverage(uncal_views, {"effective_distinct_views": 3}, package_shape="CYLINDRICAL")
+    assert cov_uncal["azimuth_coverage"] < 0.85
+    assert cov_uncal["all_required_surfaces_covered"] is False
+
+    # 2. Four calibrated cardinal views covering full 360 cylinder pass >= 0.85
+    cal_block = {
+        "method": "CYLINDRICAL_RECTIFICATION",
+        "is_calibrated": True,
+        "is_valid": True,
+        "cylindrical_params": {
+            "max_valid_angle_deg": 58.0,
+            "cell_validity_grid": [[False, True, True, False] for _ in range(4)],
+        },
+    }
+    full_views = [
+        {"image_id": f"c{i}", "panel_type": pt, "quality": {"blur_score": 160}, "local_calibration": cal_block}
+        for i, pt in enumerate(["PDP", "SIDE_RIGHT", "BACK", "SIDE_LEFT"])
+    ]
+    cov_full = estimate_surface_coverage(full_views, {"effective_distinct_views": 4}, package_shape="CYLINDRICAL")
+    assert cov_full["azimuth_coverage"] >= 0.85
+    assert cov_full["all_required_surfaces_covered"] is True
+    assert cov_full["uncovered_angular_gaps_deg"] == []
