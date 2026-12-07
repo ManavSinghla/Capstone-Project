@@ -165,6 +165,161 @@ function buildGuidance({
   };
 }
 
+function computeOpticalHistoryStats(views = [], targetPanel = 'PDP', priorRecommendations = [], actionType = null) {
+  const panelU = String(targetPanel || 'PDP').toUpperCase();
+  const panelViews = views.filter(
+    (v) => String(v.panelType || v.panel_type || 'PDP').toUpperCase() === panelU
+  );
+  const refViews = panelViews.length > 0 ? panelViews : views;
+
+  let blurSum = 0;
+  let glareSum = 0;
+  let shadowSum = 0;
+  let contrastSum = 0;
+  let calValidCount = 0;
+
+  for (const v of refViews) {
+    const q = v.quality || {};
+    blurSum += Number(q.blurScore ?? q.blur_score ?? 120);
+    glareSum += Number(q.glarePercentage ?? q.glare_percentage ?? 0);
+    shadowSum += Number(q.shadowPercentage ?? q.shadow_percentage ?? 0);
+    contrastSum += Number(q.localContrastMean ?? q.local_contrast_mean ?? 0.4);
+    const lc = v.localCalibration || v.local_calibration || {};
+    if (lc.is_calibrated && lc.is_valid) calValidCount += 1;
+  }
+
+  const n = Math.max(1, refViews.length);
+  const meanBlur = refViews.length ? blurSum / n : 120;
+  const meanGlare = refViews.length ? glareSum / n : 0;
+  const meanShadow = refViews.length ? shadowSum / n : 0;
+  const meanContrast = refViews.length ? contrastSum / n : 0.4;
+  const calValidRate = refViews.length ? calValidCount / n : 0;
+
+  // Quality success prior from existing shots in session
+  const blurQuality = Math.min(1, Math.max(0.2, meanBlur / 140));
+  const glarePenalty = Math.min(0.65, meanGlare / 45);
+  const shadowPenalty = Math.min(0.45, meanShadow / 60);
+  const contrastFactor = Math.min(1, Math.max(0.35, meanContrast / 0.42));
+  const opticalSuccessPrior = Math.max(
+    0.35,
+    Math.min(0.96, 0.55 * blurQuality + 0.45 * contrastFactor - 0.35 * glarePenalty - 0.2 * shadowPenalty)
+  );
+
+  // Diminishing returns when similar actions already ran on this panel
+  const priorCount = countPriorSimilarActions(priorRecommendations, actionType, panelU);
+  const stalledRepeats = Math.max(0, panelViews.length - 1) + priorCount;
+  const historyDecay = Math.exp(-0.32 * stalledRepeats);
+
+  return {
+    panelViewCount: panelViews.length,
+    totalViewCount: views.length,
+    meanBlur,
+    meanGlare,
+    meanShadow,
+    meanContrast,
+    calValidRate,
+    opticalSuccessPrior,
+    priorCount,
+    historyDecay,
+  };
+}
+
+function computeDynamicActionBenefits({
+  actionType,
+  targetPanel,
+  targetFields = [],
+  views = [],
+  panelMap = null,
+  worstCell = null,
+  currentDetectability = 0.35,
+  negativeEvidence = {},
+  minStatInterval = null,
+  localCalibration = null,
+  conflict = null,
+  priorRecommendations = [],
+  totalUnresolvedCount = 1,
+}) {
+  const hist = computeOpticalHistoryStats(views, targetPanel, priorRecommendations, actionType);
+  const calValid = Boolean(localCalibration?.is_calibrated && localCalibration?.is_valid);
+  const isUncalibratedInterval = Boolean(!minStatInterval || !minStatInterval.isValid);
+  const intervalWidth =
+    minStatInterval && minStatInterval.upperBoundMm != null && minStatInterval.lowerBoundMm != null
+      ? Math.max(0.05, Number(minStatInterval.upperBoundMm) - Number(minStatInterval.lowerBoundMm))
+      : 1.8;
+  const thresholdMm = Math.max(1.0, Number(minStatInterval?.requiredMinMm || 2.0));
+  const relWidth = Math.min(1.0, intervalWidth / thresholdMm);
+
+  // Shrinkage gain in standard error from adding one independent observation
+  const nEff = Math.max(1, hist.totalViewCount);
+  const seShrinkGain = Math.min(1.0, (1 / Math.sqrt(nEff) - 1 / Math.sqrt(nEff + 1)) / 0.293);
+
+  // Boundary overlap proximity around Rule 7 threshold
+  let boundaryProximity = 0.65;
+  if (minStatInterval && minStatInterval.isValid && minStatInterval.estimatedMm != null) {
+    const sigma = Math.max(0.08, intervalWidth / 3.92);
+    const zDist = Math.abs(Number(minStatInterval.estimatedMm) - thresholdMm) / sigma;
+    boundaryProximity = Math.exp(-0.45 * zDist * zDist);
+  }
+
+  let deltaD = 0.4;
+  let deltaSigma = 0.25;
+  let deltaPErr = 0.6;
+  let effort = 0.85;
+
+  if (actionType === ActionType.RECAPTURE_CONFLICT) {
+    const confA = Number(conflict?.confidenceA ?? conflict?.confidence ?? 0.72);
+    const confB = Number(conflict?.confidenceB ?? 0.68);
+    const disagreement = 1.0 - Math.abs(confA - confB) * 0.5;
+    deltaD = Number((Math.max(0.2, Math.min(0.75, 0.30 + 0.35 * hist.opticalSuccessPrior)) * hist.historyDecay).toFixed(4));
+    deltaSigma = Number(Math.max(0.18, Math.min(0.75, 0.25 + 0.50 * seShrinkGain)).toFixed(4));
+    deltaPErr = Number(Math.max(0.35, Math.min(0.96, 0.55 + 0.40 * disagreement * hist.opticalSuccessPrior)).toFixed(4));
+    effort = Number(Math.max(0.65, Math.min(1.10, 0.78 + (hist.panelViewCount > 0 ? 0.08 : 0.18))).toFixed(4));
+  } else if (actionType === ActionType.CAPTURE_PANEL) {
+    const fieldWeight = Math.min(1.0, 0.72 + 0.07 * targetFields.length);
+    deltaD = Number((Math.min(0.95, (0.62 + 0.32 * hist.opticalSuccessPrior) * fieldWeight) * hist.historyDecay).toFixed(4));
+    deltaSigma = Number(Math.max(0.15, Math.min(0.65, 0.22 * seShrinkGain + (calValid ? 0.16 : 0.08))).toFixed(4));
+    deltaPErr = Number(Math.max(0.45, Math.min(0.95, 0.58 + 0.35 * hist.opticalSuccessPrior * (targetFields.length / Math.max(1, totalUnresolvedCount)))).toFixed(4));
+    const panelTurnEffort = String(targetPanel).toUpperCase() === 'BACK' ? 1.0 : 0.9;
+    effort = Number((panelTurnEffort + (calValid ? 0 : 0.08)).toFixed(4));
+  } else if (actionType === ActionType.RECAPTURE_REGION) {
+    const defects = worstCell?.factors || {};
+    const glareArtifactWeight = 1.0 - Number(defects.fGlare ?? 1.0);
+    const blurArtifactWeight = 1.0 - Number(defects.fBlur ?? 1.0);
+    const shadowArtifactWeight = 1.0 - Number(defects.fShadow ?? 1.0);
+    const recoverableArtifactBoost = Math.min(
+      1.0,
+      0.55 + 0.45 * Math.max(glareArtifactWeight, blurArtifactWeight, shadowArtifactWeight)
+    );
+    const targetAchievableD = calValid ? 0.90 : 0.78;
+    const rawGap = Math.max(0.12, targetAchievableD - currentDetectability);
+    deltaD = Number(Math.max(0.12, Math.min(0.90, rawGap * recoverableArtifactBoost * hist.historyDecay)).toFixed(4));
+    deltaSigma = Number(Math.max(0.15, Math.min(0.75, 0.20 + 0.45 * relWidth * seShrinkGain)).toFixed(4));
+    const lowQFrac = Number(negativeEvidence[targetFields[0]]?.lowQualityCellFraction ?? 0.35);
+    deltaPErr = Number(Math.max(0.35, Math.min(0.92, (0.48 + 0.42 * lowQFrac) * hist.opticalSuccessPrior * hist.historyDecay)).toFixed(4));
+    effort = Number((hist.panelViewCount > 0 ? 0.74 : 0.88).toFixed(4));
+  } else if (actionType === ActionType.CLOSEUP_CALIBRATION) {
+    const hasSubminRisk = targetFields.some((f) => Boolean(negativeEvidence[f]?.belowThresholdRisk));
+    const rawHeadroom = hasSubminRisk ? 0.72 : Math.max(0.28, 0.88 - currentDetectability);
+    deltaD = Number(Math.max(0.22, Math.min(0.85, rawHeadroom * hist.opticalSuccessPrior * hist.historyDecay)).toFixed(4));
+    const calGain = isUncalibratedInterval ? 0.92 : Math.min(0.90, 0.35 + 0.55 * relWidth);
+    deltaSigma = Number(Math.max(0.28, calGain * (calValid ? 0.88 : 1.0)).toFixed(4));
+    deltaPErr = Number(
+      Math.max(
+        0.40,
+        Math.min(0.95, (isUncalibratedInterval ? 0.84 : 0.45 + 0.48 * boundaryProximity) * hist.historyDecay)
+      ).toFixed(4)
+    );
+    effort = Number((calValid ? 0.80 : 0.96).toFixed(4));
+  }
+
+  return {
+    deltaD,
+    deltaSigma,
+    deltaPErr,
+    effort,
+  };
+}
+
 function scoreAction({
   deltaD,
   deltaSigma,
@@ -251,11 +406,19 @@ export function evaluateAdaptiveCaptureAndTermination({
     const targetPanel = c.panels?.[c.panels.length - 1] || 'BACK';
     const prior = countPriorSimilarActions(priorRecommendations, ActionType.RECAPTURE_CONFLICT, targetPanel);
     const iIndep = Math.pow(0.65, prior);
-    const deltaD = 0.50;
-    const deltaSigma = 0.40;
-    const deltaPErr = 0.90;
+    const { deltaD, deltaSigma, deltaPErr, effort } = computeDynamicActionBenefits({
+      actionType: ActionType.RECAPTURE_CONFLICT,
+      targetPanel,
+      targetFields: [c.field],
+      views,
+      negativeEvidence,
+      minStatInterval,
+      localCalibration,
+      conflict: c,
+      priorRecommendations,
+      totalUnresolvedCount,
+    });
     const rUnres = 1 / totalUnresolvedCount;
-    const effort = 0.95;
     const utilityScore = scoreAction({
       deltaD,
       deltaSigma,
@@ -310,11 +473,18 @@ export function evaluateAdaptiveCaptureAndTermination({
     if (mandatoryTargeted.length === 0) continue;
     const prior = countPriorSimilarActions(priorRecommendations, ActionType.CAPTURE_PANEL, panel);
     const iIndep = Math.pow(0.7, prior);
-    const deltaD = 0.88;
-    const deltaSigma = 0.30;
-    const deltaPErr = 0.85;
+    const { deltaD, deltaSigma, deltaPErr, effort } = computeDynamicActionBenefits({
+      actionType: ActionType.CAPTURE_PANEL,
+      targetPanel: panel,
+      targetFields: mandatoryTargeted,
+      views,
+      negativeEvidence,
+      minStatInterval,
+      localCalibration,
+      priorRecommendations,
+      totalUnresolvedCount,
+    });
     const rUnres = Math.min(1, mandatoryTargeted.length / totalUnresolvedCount);
-    const effort = 1.0;
     const utilityScore = scoreAction({
       deltaD,
       deltaSigma,
@@ -379,11 +549,21 @@ export function evaluateAdaptiveCaptureAndTermination({
       );
       const prior = countPriorSimilarActions(priorRecommendations, ActionType.RECAPTURE_REGION, panel);
       const iIndep = Math.pow(0.65, prior);
-      const deltaD = Math.max(0.15, 0.85 - currentD);
-      const deltaSigma = 0.25;
-      const deltaPErr = 0.72;
+      const { deltaD, deltaSigma, deltaPErr, effort } = computeDynamicActionBenefits({
+        actionType: ActionType.RECAPTURE_REGION,
+        targetPanel: panel,
+        targetFields: fields,
+        views,
+        panelMap,
+        worstCell,
+        currentDetectability: currentD,
+        negativeEvidence,
+        minStatInterval,
+        localCalibration,
+        priorRecommendations,
+        totalUnresolvedCount,
+      });
       const rUnres = Math.min(1, fields.length / totalUnresolvedCount);
-      const effort = 0.85;
       const utilityScore = scoreAction({
         deltaD,
         deltaSigma,
@@ -437,11 +617,18 @@ export function evaluateAdaptiveCaptureAndTermination({
         panel
       );
       const iIndep = Math.pow(0.65, prior);
-      const deltaD = needsScaleCloseupPanel ? 0.65 : 0.45;
-      const deltaSigma = 0.85;
-      const deltaPErr = 0.78;
+      const { deltaD, deltaSigma, deltaPErr, effort } = computeDynamicActionBenefits({
+        actionType: ActionType.CLOSEUP_CALIBRATION,
+        targetPanel: panel,
+        targetFields: fields,
+        views,
+        negativeEvidence,
+        minStatInterval,
+        localCalibration,
+        priorRecommendations,
+        totalUnresolvedCount,
+      });
       const rUnres = Math.min(1, fields.length / totalUnresolvedCount);
-      const effort = 0.90;
       const utilityScore = scoreAction({
         deltaD,
         deltaSigma,

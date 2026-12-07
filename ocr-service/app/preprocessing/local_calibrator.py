@@ -625,6 +625,29 @@ def uncalibrated_fallback(reason: str) -> dict[str, Any]:
     }
 
 
+def _attach_intrinsics_metadata(
+    cal: dict[str, Any],
+    gray_image: np.ndarray,
+    undistort_meta: dict[str, Any],
+    camera_intrinsics: Optional[dict[str, Any]],
+) -> dict[str, Any]:
+    """Attach camera intrinsic calibration and plumb-line distortion residuals cleanly."""
+    from app.preprocessing.camera_intrinsics import estimate_plumbline_radial_distortion
+
+    plumb = estimate_plumbline_radial_distortion(gray_image)
+    out = dict(cal)
+    intr_ok = bool(undistort_meta.get("undistortion_applied"))
+    out["intrinsics_calibrated"] = intr_ok
+    out["intrinsics_rms_px"] = (
+        (camera_intrinsics or {}).get("rms_reprojection_error_px") if intr_ok else None
+    )
+    out["distortion_coefficients"] = (
+        undistort_meta.get("distortion_coefficients") if intr_ok else None
+    )
+    out["plumbline_distortion_residual_px"] = plumb["plumbline_residual_px"]
+    return out
+
+
 def calibrate_local_geometry(
     image: np.ndarray,
     scale_factor: float = 1.0,
@@ -632,27 +655,47 @@ def calibrate_local_geometry(
     package_width_cm: Optional[float] = None,
     package_shape: str = "RECTANGULAR",
     reference_marker_mm: float = 20.0,
+    camera_intrinsics: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """
     Run full local geometric calibration pipeline:
+      0. Optional Brown-Conrady camera lens undistortion when camera intrinsics are provided
       1. ArUco planar homography (unless invalid/missing)
       2. For OTHER shape without ArUco -> explicit UNCALIBRATED fallback
       3. For CYLINDRICAL -> cylindrical surface rectification calibration
       4. For RECTANGULAR -> 4-corner planar homography (or rectangular contour fallback)
       5. Otherwise -> explicit UNCALIBRATED fallback
     """
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if len(image.shape) == 3 else image
+    work_img = image
+    undistort_meta: dict[str, Any] = {"undistortion_applied": False}
+    if camera_intrinsics:
+        if camera_intrinsics.get("already_undistorted"):
+            undistort_meta = {
+                "undistortion_applied": True,
+                "distortion_coefficients": camera_intrinsics.get("distortion_coefficients"),
+            }
+        else:
+            from app.preprocessing.camera_intrinsics import undistort_image_with_intrinsics
+
+            work_img, undistort_meta = undistort_image_with_intrinsics(image, camera_intrinsics)
+
+    gray = cv2.cvtColor(work_img, cv2.COLOR_BGR2GRAY) if len(work_img.shape) == 3 else work_img
     shape_upper = (package_shape or "RECTANGULAR").strip().upper()
 
     aruco_cal = calibrate_aruco_homography(
         gray, marker_size_mm=reference_marker_mm, scale_factor=scale_factor
     )
     if aruco_cal is not None and aruco_cal.get("is_valid"):
-        return aruco_cal
+        return _attach_intrinsics_metadata(aruco_cal, gray, undistort_meta, camera_intrinsics)
 
     if shape_upper == "OTHER":
-        return uncalibrated_fallback(
-            "Irregular package shape (OTHER) without a valid fiducial ArUco marker cannot be geometrically calibrated."
+        return _attach_intrinsics_metadata(
+            uncalibrated_fallback(
+                "Irregular package shape (OTHER) without a valid fiducial ArUco marker cannot be geometrically calibrated."
+            ),
+            gray,
+            undistort_meta,
+            camera_intrinsics,
         )
 
     if shape_upper == "CYLINDRICAL":
@@ -660,9 +703,14 @@ def calibrate_local_geometry(
             gray, package_height_cm=package_height_cm, scale_factor=scale_factor
         )
         if cyl_cal is not None:
-            return cyl_cal
-        return uncalibrated_fallback(
-            "No ArUco marker detected and cylindrical silhouette or package_height_cm could not be verified."
+            return _attach_intrinsics_metadata(cyl_cal, gray, undistort_meta, camera_intrinsics)
+        return _attach_intrinsics_metadata(
+            uncalibrated_fallback(
+                "No ArUco marker detected and cylindrical silhouette or package_height_cm could not be verified."
+            ),
+            gray,
+            undistort_meta,
+            camera_intrinsics,
         )
 
     planar_cal = calibrate_planar_contour_homography(
@@ -672,10 +720,15 @@ def calibrate_local_geometry(
         scale_factor=scale_factor,
     )
     if planar_cal is not None:
-        return planar_cal
+        return _attach_intrinsics_metadata(planar_cal, gray, undistort_meta, camera_intrinsics)
 
-    return uncalibrated_fallback(
-        "No valid ArUco fiducial marker or dimension-matched package contour detected."
+    return _attach_intrinsics_metadata(
+        uncalibrated_fallback(
+            "No valid ArUco fiducial marker or dimension-matched package contour detected."
+        ),
+        gray,
+        undistort_meta,
+        camera_intrinsics,
     )
 
 
@@ -795,6 +848,10 @@ def to_local_calibration_summary_dict(cal: dict[str, Any]) -> dict[str, Any]:
         "reference_bbox_px": cal.get("reference_bbox_px"),
         "uncertainty_std_ratio": cal.get("uncertainty_std_ratio"),
         "fallback_reason": cal.get("fallback_reason"),
+        "intrinsics_calibrated": bool(cal.get("intrinsics_calibrated", False)),
+        "intrinsics_rms_px": cal.get("intrinsics_rms_px"),
+        "distortion_coefficients": cal.get("distortion_coefficients"),
+        "plumbline_distortion_residual_px": cal.get("plumbline_distortion_residual_px"),
     }
 
 

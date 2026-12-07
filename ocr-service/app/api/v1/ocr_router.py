@@ -18,6 +18,7 @@ POST /api/v1/ocr/calibrate-and-rectify
 """
 
 import base64
+import json
 import logging
 import time
 from typing import Optional
@@ -33,6 +34,10 @@ from app.ml.inference import (
     get_evaluation_report,
     predict_declaration_class,
 )
+from app.preprocessing.camera_intrinsics import (
+    calibrate_camera_from_chessboards,
+    undistort_image_with_intrinsics,
+)
 from app.preprocessing.font_calibrator import calibrate_and_measure_fonts
 from app.preprocessing.image_cleaner import preprocess_color_ocr, resize_if_needed
 from app.preprocessing.local_calibrator import (
@@ -43,6 +48,7 @@ from app.preprocessing.local_calibrator import (
 from app.preprocessing.prominence_analyzer import analyze_illumination_prominence
 from app.preprocessing.quality_checker import assess_quality, compute_region_telemetry
 from app.schemas.ocr_schemas import (
+    CameraCalibrationResponse,
     FontCalibrationSummary,
     IlluminationProminenceSummary,
     ImageMetadata,
@@ -85,6 +91,18 @@ def _decode_uploaded_image(contents: bytes) -> np.ndarray:
     return image
 
 
+def _parse_camera_intrinsics(raw_json: Optional[str]) -> Optional[dict]:
+    if not raw_json or not raw_json.strip():
+        return None
+    try:
+        parsed = json.loads(raw_json)
+        if isinstance(parsed, dict) and parsed.get("camera_matrix") and parsed.get("distortion_coefficients"):
+            return parsed
+    except Exception:
+        return None
+    return None
+
+
 @router.get("/model-metrics")
 def model_metrics():
     """Return verified dataset composition and ML evaluation benchmarks."""
@@ -104,6 +122,7 @@ async def process_image(
     package_width_cm: Optional[float] = Form(None),
     package_shape: str = Form("RECTANGULAR"),
     reference_marker_mm: float = Form(20.0),
+    camera_intrinsics: Optional[str] = Form(None),
 ) -> OcrResponse:
     """
     Preprocess the uploaded image and run OCR text extraction.
@@ -125,7 +144,12 @@ async def process_image(
     # Downscale ultra-high-res images to max 1280px (preserves fine packaging print while guarding 512MB RAM)
     scaled_image, scale = resize_if_needed(image, max_dim=1280)
 
-    # Quality assessment & 64-bit dHash on scaled image
+    parsed_intrinsics = _parse_camera_intrinsics(camera_intrinsics)
+    if parsed_intrinsics is not None:
+        scaled_image, _ = undistort_image_with_intrinsics(scaled_image, parsed_intrinsics)
+        parsed_intrinsics = {**parsed_intrinsics, "already_undistorted": True}
+
+    # Quality assessment & 64-bit dHash on undistorted scaled image
     quality = assess_quality(scaled_image)
 
     # Color-preserving LAB-CLAHE + sharpening preprocessing
@@ -203,6 +227,7 @@ async def process_image(
         package_width_cm=package_width_cm,
         package_shape=package_shape,
         reference_marker_mm=reference_marker_mm,
+        camera_intrinsics=parsed_intrinsics,
     )
 
     # Pre-classify semantic declaration fields so statutory font calibration and illumination
@@ -346,6 +371,13 @@ def reconcile_views(payload: ReconcileViewsRequest):
         registration_summary=registration,
         package_shape=payload.package_shape,
     )
+    if coverage.get("azimuth_coverage") is not None:
+        registration = {
+            **registration,
+            "azimuth_coverage": coverage["azimuth_coverage"],
+            "covered_azimuth_deg": coverage.get("covered_azimuth_deg"),
+            "uncovered_angular_gaps_deg": coverage.get("uncovered_angular_gaps_deg"),
+        }
     guidance = generate_capture_guidance(
         coverage_report=coverage,
         views=payload.views,
@@ -364,6 +396,29 @@ def reconcile_views(payload: ReconcileViewsRequest):
     }
 
 
+@router.post("/calibrate-camera", response_model=CameraCalibrationResponse)
+async def calibrate_camera(
+    files: list[UploadFile] = File(...),
+    pattern_cols: int = Form(9),
+    pattern_rows: int = Form(6),
+    square_size_mm: float = Form(20.0),
+) -> CameraCalibrationResponse:
+    """
+    Calibrate camera intrinsic matrix K and Brown-Conrady radial/tangential lens
+    distortion coefficients from >= 3 chessboard calibration images.
+    """
+    images = []
+    for f in files:
+        contents = await f.read()
+        images.append(_decode_uploaded_image(contents))
+    res = calibrate_camera_from_chessboards(
+        images=images,
+        pattern_size=(pattern_cols, pattern_rows),
+        square_size_mm=square_size_mm,
+    )
+    return CameraCalibrationResponse(**res)
+
+
 @router.post("/calibrate-and-rectify")
 async def calibrate_and_rectify(
     file: UploadFile = File(...),
@@ -373,6 +428,7 @@ async def calibrate_and_rectify(
     reference_marker_mm: float = Form(20.0),
     panel_type: PanelType = Form(PanelType.PDP),
     include_preview: bool = Form(False),
+    camera_intrinsics: Optional[str] = Form(None),
 ):
     """
     Run local geometric calibration (ArUco / planar homography / cylindrical unwarping /
@@ -382,6 +438,10 @@ async def calibrate_and_rectify(
     contents = await file.read()
     image = _decode_uploaded_image(contents)
     scaled_image, scale = resize_if_needed(image, max_dim=1280)
+    parsed_intrinsics = _parse_camera_intrinsics(camera_intrinsics)
+    if parsed_intrinsics is not None:
+        scaled_image, _ = undistort_image_with_intrinsics(scaled_image, parsed_intrinsics)
+        parsed_intrinsics = {**parsed_intrinsics, "already_undistorted": True}
 
     local_cal = calibrate_local_geometry(
         scaled_image,
@@ -390,6 +450,7 @@ async def calibrate_and_rectify(
         package_width_cm=package_width_cm,
         package_shape=package_shape,
         reference_marker_mm=reference_marker_mm,
+        camera_intrinsics=parsed_intrinsics,
     )
     rectified_img, rect_applied = rectify_surface_if_applicable(
         scaled_image, local_cal, scale_factor=scale

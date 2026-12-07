@@ -141,6 +141,10 @@ class LocalCalibrationSummary(BaseModel):
     reference_bbox_px: Optional[list[int]] = None
     uncertainty_std_ratio: Optional[float] = None
     fallback_reason: Optional[str] = None
+    intrinsics_calibrated: bool = False
+    intrinsics_rms_px: Optional[float] = None
+    distortion_coefficients: Optional[list[float]] = None
+    plumbline_distortion_residual_px: Optional[float] = None
 
 
 class IlluminationProminenceSummary(BaseModel):
@@ -257,6 +261,19 @@ class CalibrateRectifyRequest(BaseModel):
     package_width_cm: Optional[float] = None
     reference_marker_mm: float = 20.0
     panel_type: PanelType = PanelType.PDP
+
+
+class CameraCalibrationResponse(BaseModel):
+    is_calibrated: bool
+    camera_matrix: Optional[list[list[float]]] = None
+    distortion_coefficients: Optional[list[float]] = None
+    image_size: Optional[list[int]] = None
+    rms_reprojection_error_px: Optional[float] = None
+    mean_view_error_px: Optional[float] = None
+    per_view_errors_px: list[float] = []
+    views_submitted: int = 0
+    views_used: int = 0
+    error: Optional[str] = None
 
 
 class CalibrateRectifyResponse(BaseModel):
