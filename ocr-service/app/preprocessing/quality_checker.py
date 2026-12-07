@@ -99,7 +99,7 @@ def hamming_distance_dhash(hash_a: Optional[str], hash_b: Optional[str]) -> Opti
         b = int(str(hash_b).strip(), 16)
     except ValueError:
         return None
-    return (a ^ b).bit_count()
+    return bin(a ^ b).count("1")
 
 
 def compute_local_contrast(gray_roi: np.ndarray) -> float:

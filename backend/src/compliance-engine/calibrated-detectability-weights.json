@@ -1,0 +1,304 @@
+{
+  "modelVersion": "calibrated_logistic_v1_ppocrv4",
+  "ocrCalibrationEngine": "RapidOCREngine_PP_OCRv4_ONNX",
+  "featureOrder": [
+    "fRes",
+    "fBlur",
+    "fGlare",
+    "fShadow",
+    "fContrast",
+    "fGeom",
+    "minFactor",
+    "geoMean"
+  ],
+  "weights": {
+    "fRes": 0.880941,
+    "fBlur": 2.046148,
+    "fGlare": -0.30034,
+    "fShadow": -0.262768,
+    "fContrast": 0.01866,
+    "fGeom": 0.333629,
+    "minFactor": 0.014184,
+    "geoMean": 0.373987
+  },
+  "intercept": -2.652518,
+  "datasetSummary": {
+    "totalPatches": 540,
+    "trainPatches": 324,
+    "valPatches": 108,
+    "testPatches": 108,
+    "positiveRateTest": 0.2315
+  },
+  "heldOutTestCalibration": {
+    "naiveProductBaseline": {
+      "ece": 0.2306,
+      "brierScore": 0.2312,
+      "logLoss": 2.292,
+      "rocAuc": 0.479,
+      "reliabilityBins": [
+        {
+          "binRange": [
+            0.0,
+            0.1
+          ],
+          "count": 108,
+          "meanConfidence": 0.0008,
+          "empiricalAccuracy": 0.2315
+        },
+        {
+          "binRange": [
+            0.1,
+            0.2
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.2,
+            0.3
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.3,
+            0.4
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.4,
+            0.5
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.5,
+            0.6
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.6,
+            0.7
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.7,
+            0.8
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.8,
+            0.9
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.9,
+            1.0
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        }
+      ]
+    },
+    "calibratedLogistic": {
+      "ece": 0.1615,
+      "brierScore": 0.1944,
+      "logLoss": 0.5652,
+      "rocAuc": 0.6135,
+      "reliabilityBins": [
+        {
+          "binRange": [
+            0.0,
+            0.1
+          ],
+          "count": 11,
+          "meanConfidence": 0.0707,
+          "empiricalAccuracy": 0.0
+        },
+        {
+          "binRange": [
+            0.1,
+            0.2
+          ],
+          "count": 23,
+          "meanConfidence": 0.1403,
+          "empiricalAccuracy": 0.1739
+        },
+        {
+          "binRange": [
+            0.2,
+            0.3
+          ],
+          "count": 10,
+          "meanConfidence": 0.2328,
+          "empiricalAccuracy": 0.4
+        },
+        {
+          "binRange": [
+            0.3,
+            0.4
+          ],
+          "count": 14,
+          "meanConfidence": 0.3501,
+          "empiricalAccuracy": 0.2857
+        },
+        {
+          "binRange": [
+            0.4,
+            0.5
+          ],
+          "count": 25,
+          "meanConfidence": 0.4488,
+          "empiricalAccuracy": 0.2
+        },
+        {
+          "binRange": [
+            0.5,
+            0.6
+          ],
+          "count": 23,
+          "meanConfidence": 0.5349,
+          "empiricalAccuracy": 0.2609
+        },
+        {
+          "binRange": [
+            0.6,
+            0.7
+          ],
+          "count": 2,
+          "meanConfidence": 0.6043,
+          "empiricalAccuracy": 1.0
+        },
+        {
+          "binRange": [
+            0.7,
+            0.8
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.8,
+            0.9
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        },
+        {
+          "binRange": [
+            0.9,
+            1.0
+          ],
+          "count": 0,
+          "meanConfidence": null,
+          "empiricalAccuracy": null
+        }
+      ]
+    }
+  },
+  "declarationProfiles": {
+    "mrp": {
+      "targetScaleFactor": 0.72,
+      "minFloorMm": 1.0,
+      "blurExponent": 1.05,
+      "contrastExponent": 1.1,
+      "glareExponent": 1.05,
+      "curvatureExponent": 1.0
+    },
+    "net_quantity": {
+      "targetScaleFactor": 0.7,
+      "minFloorMm": 1.0,
+      "blurExponent": 1.0,
+      "contrastExponent": 1.05,
+      "glareExponent": 1.0,
+      "curvatureExponent": 1.0
+    },
+    "unit_sale_price": {
+      "targetScaleFactor": 0.62,
+      "minFloorMm": 0.85,
+      "blurExponent": 1.15,
+      "contrastExponent": 1.1,
+      "glareExponent": 1.05,
+      "curvatureExponent": 1.05
+    },
+    "generic_name": {
+      "targetScaleFactor": 0.75,
+      "minFloorMm": 1.0,
+      "blurExponent": 0.95,
+      "contrastExponent": 1.0,
+      "glareExponent": 1.0,
+      "curvatureExponent": 0.95
+    },
+    "mfg_date": {
+      "targetScaleFactor": 0.58,
+      "minFloorMm": 0.8,
+      "blurExponent": 1.25,
+      "contrastExponent": 1.25,
+      "glareExponent": 1.2,
+      "curvatureExponent": 1.1
+    },
+    "expiry_date": {
+      "targetScaleFactor": 0.58,
+      "minFloorMm": 0.8,
+      "blurExponent": 1.25,
+      "contrastExponent": 1.25,
+      "glareExponent": 1.2,
+      "curvatureExponent": 1.1
+    },
+    "manufacturer": {
+      "targetScaleFactor": 0.55,
+      "minFloorMm": 0.75,
+      "blurExponent": 1.3,
+      "contrastExponent": 1.18,
+      "glareExponent": 1.08,
+      "curvatureExponent": 1.2
+    },
+    "customer_care": {
+      "targetScaleFactor": 0.55,
+      "minFloorMm": 0.75,
+      "blurExponent": 1.28,
+      "contrastExponent": 1.2,
+      "glareExponent": 1.1,
+      "curvatureExponent": 1.15
+    },
+    "country_of_origin": {
+      "targetScaleFactor": 0.6,
+      "minFloorMm": 0.85,
+      "blurExponent": 1.12,
+      "contrastExponent": 1.1,
+      "glareExponent": 1.05,
+      "curvatureExponent": 1.05
+    }
+  }
+}

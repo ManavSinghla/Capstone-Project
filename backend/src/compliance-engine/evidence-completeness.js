@@ -31,6 +31,46 @@ function countIndependentViews(views = [], registrationSummary = null, viewCorre
   return nonDup.length;
 }
 
+function estimateJsCylindricalAzimuthCoverage(views = [], registrationSummary = null) {
+  const dupSet = new Set(registrationSummary?.duplicate_view_ids || registrationSummary?.duplicateViewIds || []);
+  const uniqueViews = views.filter((v, idx) => !dupSet.has(v.imageId || v.image_id || `img-${idx}`));
+  const active = uniqueViews.length > 0 ? uniqueViews : views.slice(0, 1);
+  if (active.length === 0) return 0;
+
+  const intervals = [];
+  const seenAngles = [];
+  for (const v of active) {
+    const cal = v.localCalibration || v.local_calibration || {};
+    const method = String(cal.method || 'UNCALIBRATED').toUpperCase();
+    const isCal = Boolean(cal.is_calibrated && cal.is_valid);
+    const span =
+      isCal && method === 'CYLINDRICAL_RECTIFICATION'
+        ? Math.min(116, Number(cal.cylindrical_params?.max_valid_angle_deg || 58) * 2)
+        : isCal
+          ? 90
+          : 55;
+    const pt = String(v.panelType || v.panel_type || 'PDP').toUpperCase();
+    let center = pt === 'PDP' ? 0 : pt === 'SIDE_RIGHT' ? 90 : pt === 'BACK' ? 180 : pt === 'SIDE_LEFT' ? 270 : seenAngles.length * 90;
+    while (seenAngles.some((a) => Math.abs(((a - center + 540) % 360) - 180) < 25)) {
+      center = (center + 90) % 360;
+    }
+    seenAngles.push(center);
+    intervals.push([center - span / 2, center + span / 2]);
+  }
+  // Sample discrete 1-degree ring on [0, 360) for exact angular union
+  let coveredDeg = 0;
+  for (let deg = 0; deg < 360; deg += 1) {
+    const inside = intervals.some(([s, e]) => {
+      const a = ((s % 360) + 360) % 360;
+      const len = e - s;
+      const diff = ((deg - a) % 360 + 360) % 360;
+      return diff <= len;
+    });
+    if (inside) coveredDeg += 1;
+  }
+  return Number(Math.min(1, coveredDeg / 360).toFixed(4));
+}
+
 function computeFallbackCoverage(
   views = [],
   packageShape = 'RECTANGULAR',
@@ -50,9 +90,13 @@ function computeFallbackCoverage(
   );
 
   let allCovered;
+  let azimuthCoverage =
+    registrationSummary?.azimuth_coverage ?? registrationSummary?.azimuthCoverage ?? null;
   if (shape === 'CYLINDRICAL') {
-    const azCov = registrationSummary?.azimuth_coverage ?? registrationSummary?.azimuthCoverage;
-    const azOk = azCov == null ? true : Number(azCov) >= 0.85;
+    if (azimuthCoverage == null) {
+      azimuthCoverage = estimateJsCylindricalAzimuthCoverage(views, registrationSummary);
+    }
+    const azOk = azimuthCoverage != null && Number.isFinite(Number(azimuthCoverage)) && Number(azimuthCoverage) >= 0.85;
     allCovered = coveredPanels.includes('PDP') && independentViewCount >= 3 && azOk;
   } else if (shape === 'OTHER') {
     allCovered =
@@ -66,9 +110,13 @@ function computeFallbackCoverage(
     package_shape: shape,
     covered_panels: coveredPanels,
     missing_required_panels: shape === 'CYLINDRICAL' && allCovered ? [] : missingRequired,
-    coverage_ratio: Number(
-      ((requiredPanels.length - missingRequired.length) / requiredPanels.length).toFixed(2)
-    ),
+    coverage_ratio:
+      shape === 'CYLINDRICAL' && azimuthCoverage != null
+        ? Number(Number(azimuthCoverage).toFixed(3))
+        : Number(
+            ((requiredPanels.length - missingRequired.length) / requiredPanels.length).toFixed(2)
+          ),
+    azimuth_coverage: azimuthCoverage != null ? Number(azimuthCoverage) : undefined,
     independent_view_count: independentViewCount,
     all_required_surfaces_covered: allCovered,
     surfaces: ['PDP', 'BACK', 'SIDE_LEFT', 'SIDE_RIGHT', 'TOP', 'BOTTOM'].map((pt) => ({

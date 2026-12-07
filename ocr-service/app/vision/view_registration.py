@@ -175,14 +175,35 @@ def compare_two_views(view_a: dict[str, Any], view_b: dict[str, Any]) -> dict[st
             or (not texts_a and not texts_b and panel_a == panel_b)
         )
     )
+    def _is_sane_homography(H: Optional[list[list[float]]]) -> bool:
+        if not H or len(H) != 3:
+            return False
+        try:
+            a00, a01, _ = float(H[0][0]), float(H[0][1]), float(H[0][2])
+            a10, a11, _ = float(H[1][0]), float(H[1][1]), float(H[1][2])
+            h20, h21, h22 = float(H[2][0]), float(H[2][1]), float(H[2][2])
+            if abs(h22) < 1e-6:
+                return False
+            det = a00 * a11 - a01 * a10
+            return 0.15 <= abs(det) <= 6.5 and abs(h20) < 1.2 and abs(h21) < 1.2
+        except (TypeError, ValueError, IndexError):
+            return False
+
+    sane_h = _is_sane_homography(homography_matrix)
     if (
         combined_overlap >= 0.55
-        or (inliers >= 10 and text_sim >= 0.45)
+        or (sane_h and inliers >= 10 and text_sim >= 0.45)
+        or (inliers >= 14 and text_sim >= 0.55)
         or is_phash_dup
         or (viewpoint_similarity >= 0.72 and combined_overlap >= 0.40)
     ):
         relation = "SAME_SURFACE_DUPLICATE"
-    elif combined_overlap >= 0.18 or (inliers >= 6 and inlier_ratio >= 0.35) or (bbox_iou >= 0.25 and text_sim >= 0.20):
+    elif (
+        combined_overlap >= 0.18
+        or (sane_h and inliers >= 6 and inlier_ratio >= 0.35)
+        or (inliers >= 10 and text_sim >= 0.15)
+        or (bbox_iou >= 0.25 and text_sim >= 0.20)
+    ):
         relation = "OVERLAPPING_ADJACENT"
     else:
         relation = "DISTINCT_SURFACE"

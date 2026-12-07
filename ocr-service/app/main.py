@@ -37,6 +37,29 @@ def _load_engine_state() -> dict:
             "engine_error": None,
         }
 
+    if mode == "rapid":
+        try:
+            from .engines.rapid_engine import RapidOCREngine  # noqa: PLC0415
+
+            engine = RapidOCREngine()
+            logger.info("[OCR] RapidOCR (ONNX Runtime) engine initialized successfully.")
+            return {
+                "ocr_engine": engine,
+                "engine_name": "rapidocr",
+                "is_mock": False,
+                "engine_healthy": True,
+                "engine_error": None,
+            }
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("[OCR] RapidOCR initialization failed: %s", exc)
+            return {
+                "ocr_engine": None,
+                "engine_name": "unavailable",
+                "is_mock": False,
+                "engine_healthy": False,
+                "engine_error": f"RapidOCR failed to initialize ({type(exc).__name__}).",
+            }
+
     try:
         from .engines.paddle_engine import PaddleOCREngine  # noqa: PLC0415
 

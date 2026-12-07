@@ -36,15 +36,45 @@ const FINE_TEXT_EDGE_THRESHOLD = 0.035;
 const COVERAGE_COMPLETENESS_THRESHOLD = 0.85;
 const VALIDATED_DETECTABILITY_THRESHOLD = 0.70;
 
-function meanTop50Percent(values = []) {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => b - a);
-  const k = Math.max(1, Math.ceil(sorted.length * 0.5));
-  let sum = 0;
-  for (let i = 0; i < k; i += 1) {
-    sum += sorted[i];
+function computeWeakRegionStats(values = []) {
+  if (!values.length) {
+    return {
+      weakRegionDetectability: 0,
+      bottomQuartileDetectability: 0,
+      worstCellDetectability: 0,
+      meanDetectability: 0,
+      lowQualityCellFraction: 1,
+    };
   }
-  return sum / k;
+  const nums = values.map((v) => Math.max(0, Math.min(1, Number(v) || 0)));
+  const asc = [...nums].sort((a, b) => a - b);
+  const qCount = Math.max(1, Math.ceil(asc.length * 0.25));
+  const bottomQuartileDetectability =
+    asc.slice(0, qCount).reduce((acc, v) => acc + v, 0) / qCount;
+  const worstCellDetectability = asc[0];
+  const meanDetectability = nums.reduce((acc, v) => acc + v, 0) / nums.length;
+  const lowQualityCellFraction =
+    nums.filter((v) => v < 0.6).length / nums.length;
+
+  // Poorly inspected regions cannot be ignored when confirming absence:
+  // combine bottom quartile, worst-cell blend, and low-quality cell penalty.
+  const tailBlend = 0.55 * worstCellDetectability + 0.45 * meanDetectability;
+  const weakRegionDetectability = Math.max(
+    0,
+    Math.min(
+      1,
+      Math.min(bottomQuartileDetectability, tailBlend) *
+        (1 - 0.35 * lowQualityCellFraction)
+    )
+  );
+
+  return {
+    weakRegionDetectability: Number(weakRegionDetectability.toFixed(4)),
+    bottomQuartileDetectability: Number(bottomQuartileDetectability.toFixed(4)),
+    worstCellDetectability: Number(worstCellDetectability.toFixed(4)),
+    meanDetectability: Number(meanDetectability.toFixed(4)),
+    lowQualityCellFraction: Number(lowQualityCellFraction.toFixed(4)),
+  };
 }
 
 function resolveApplicablePanelMaps({
@@ -95,12 +125,45 @@ function resolveApplicablePanelMaps({
       (pt) => (panelMapsObj[pt]?.coverageScore ?? 0) > 0
     );
     if (basePanels.includes('BACK')) {
-      // Cylindrical wraparound: require >= 3 independent views and >= 0.85 azimuth coverage (if tracked)
+      // Cylindrical wraparound: require >= 3 independent views and measured azimuth coverage >= 0.85.
+      // Never blindly accept unmeasured azimuthCoverage == null.
+      if (azimuthCoverage == null && Array.isArray(views) && views.length > 0) {
+        const dupSet = new Set(registrationSummary?.duplicate_view_ids || registrationSummary?.duplicateViewIds || []);
+        const uniq = views.filter((v, i) => !dupSet.has(v.imageId || v.image_id || `img-${i}`));
+        const active = uniq.length > 0 ? uniq : views.slice(0, 1);
+        const intervals = [];
+        const seen = [];
+        for (const v of active) {
+          const cal = v.localCalibration || v.local_calibration || {};
+          const method = String(cal.method || 'UNCALIBRATED').toUpperCase();
+          const isCal = Boolean(cal.is_calibrated && cal.is_valid);
+          const span =
+            isCal && method === 'CYLINDRICAL_RECTIFICATION'
+              ? Math.min(116, Number(cal.cylindrical_params?.max_valid_angle_deg || 58) * 2)
+              : isCal
+                ? 90
+                : 55;
+          const pt = String(v.panelType || v.panel_type || 'PDP').toUpperCase();
+          let cAngle = pt === 'PDP' ? 0 : pt === 'SIDE_RIGHT' ? 90 : pt === 'BACK' ? 180 : pt === 'SIDE_LEFT' ? 270 : seen.length * 90;
+          while (seen.some((a) => Math.abs(((a - cAngle + 540) % 360) - 180) < 25)) {
+            cAngle = (cAngle + 90) % 360;
+          }
+          seen.push(cAngle);
+          intervals.push([cAngle - span / 2, cAngle + span / 2]);
+        }
+        let covDeg = 0;
+        for (let deg = 0; deg < 360; deg += 1) {
+          if (intervals.some(([s, e]) => ((deg - (((s % 360) + 360) % 360) + 360) % 360) <= (e - s))) {
+            covDeg += 1;
+          }
+        }
+        azimuthCoverage = Number(Math.min(1, covDeg / 360).toFixed(4));
+      }
       const viewReqMet = independentViews >= 3;
-      const azReqMet = azimuthCoverage == null || Number(azimuthCoverage) >= 0.85;
+      const azReqMet = azimuthCoverage != null && Number.isFinite(Number(azimuthCoverage)) && Number(azimuthCoverage) >= 0.85;
       if (!viewReqMet || !azReqMet) {
         const viewFrac = Math.min(1, independentViews / 3);
-        const azFrac = azimuthCoverage != null ? Math.min(1, Number(azimuthCoverage)) : 1.0;
+        const azFrac = azimuthCoverage != null ? Math.min(1, Number(azimuthCoverage)) : 0.0;
         shapeCoveragePenalty = Number((0.84 * Math.min(viewFrac, azFrac)).toFixed(4));
       } else {
         effectivePanels = capturedPanelNames.length > 0 ? capturedPanelNames : basePanels;
@@ -145,19 +208,29 @@ export function computeApplicableRegionMetrics(params) {
   const expectedPanelsCount = effectivePanels.length || 1;
   const allCells = [];
   const perPanelDval = [];
+  const perPanelWorst = [];
+  const perPanelBottomQ = [];
+  const perPanelLowQFrac = [];
   let sumCoverage = 0;
 
   for (const pt of effectivePanels) {
     const m = maps.find((x) => x.panelType === pt);
     if (!m || !Array.isArray(m.regionCells) || m.regionCells.length === 0) {
       perPanelDval.push(0);
+      perPanelWorst.push(0);
+      perPanelBottomQ.push(0);
+      perPanelLowQFrac.push(1);
       continue;
     }
     const cells = m.regionCells;
     allCells.push(...cells);
     const covCount = cells.filter((c) => Number(c.coverageScore ?? 0) > 0).length;
     sumCoverage += covCount / cells.length;
-    perPanelDval.push(meanTop50Percent(cells.map((c) => Number(c.detectability ?? 0))));
+    const stats = computeWeakRegionStats(cells.map((c) => Number(c.detectability ?? 0)));
+    perPanelDval.push(stats.weakRegionDetectability);
+    perPanelWorst.push(stats.worstCellDetectability);
+    perPanelBottomQ.push(stats.bottomQuartileDetectability);
+    perPanelLowQFrac.push(stats.lowQualityCellFraction);
   }
 
   let coverageCompleteness = Number((sumCoverage / expectedPanelsCount).toFixed(4));
@@ -165,11 +238,23 @@ export function computeApplicableRegionMetrics(params) {
     coverageCompleteness = Math.min(coverageCompleteness, shapeCoveragePenalty);
   }
 
-  const top50All = meanTop50Percent(allCells.map((c) => Number(c.detectability ?? 0)));
+  const allWeakStats = computeWeakRegionStats(allCells.map((c) => Number(c.detectability ?? 0)));
   const validatedDetectability =
     perPanelDval.length > 0
-      ? Number(Math.min(top50All, ...perPanelDval).toFixed(4))
+      ? Number(Math.min(allWeakStats.weakRegionDetectability, ...perPanelDval).toFixed(4))
       : 0;
+  const worstCellDetectability =
+    perPanelWorst.length > 0
+      ? Number(Math.min(allWeakStats.worstCellDetectability, ...perPanelWorst).toFixed(4))
+      : 0;
+  const bottomQuartileDetectability =
+    perPanelBottomQ.length > 0
+      ? Number(Math.min(allWeakStats.bottomQuartileDetectability, ...perPanelBottomQ).toFixed(4))
+      : 0;
+  const lowQualityCellFraction =
+    perPanelLowQFrac.length > 0
+      ? Number(Math.max(allWeakStats.lowQualityCellFraction, ...perPanelLowQFrac).toFixed(4))
+      : 1;
 
   // Sub-minimum print risk (belowThresholdRisk)
   let minResolvableMm = Infinity;
@@ -201,6 +286,9 @@ export function computeApplicableRegionMetrics(params) {
     applicablePanels: effectivePanels,
     coverageCompleteness: Number(coverageCompleteness.toFixed(4)),
     validatedDetectability,
+    worstCellDetectability,
+    bottomQuartileDetectability,
+    lowQualityCellFraction,
     minResolvableCharMm: Number.isFinite(minResolvableMm) ? Number(minResolvableMm.toFixed(4)) : null,
     belowThresholdRisk,
     riskReasons,
@@ -423,6 +511,10 @@ export function evaluateNegativeEvidence({
       ruleStatus,
       coverageCompleteness: metrics.coverageCompleteness,
       validatedDetectability: metrics.validatedDetectability,
+      worstCellDetectability: metrics.worstCellDetectability,
+      bottomQuartileDetectability: metrics.bottomQuartileDetectability,
+      lowQualityCellFraction: metrics.lowQualityCellFraction,
+      azimuthCoverage: metrics.azimuthCoverage,
       expectedMinCharMm,
       minResolvableCharMm: metrics.minResolvableCharMm,
       belowThresholdRisk: metrics.belowThresholdRisk,

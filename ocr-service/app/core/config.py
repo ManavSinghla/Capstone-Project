@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "info"
     MAX_IMAGE_SIZE_MB: int = 15
     OCR_USE_GPU: bool = False
-    OCR_ENGINE: Literal["paddle", "mock"] = "paddle"
+    OCR_ENGINE: Literal["paddle", "rapid", "mock"] = "paddle"
     ALLOW_MOCK_FALLBACK: bool = True
 
     @property
