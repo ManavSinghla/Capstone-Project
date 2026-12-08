@@ -124,6 +124,26 @@ def predict_declaration_class(text: str) -> dict[str, Any]:
             "top_predictions": [],
         }
 
+    # Hindi (Devanagari) statutory keyword recovery alongside TF-IDF English model
+    if re.search(r"[\u0900-\u097F]", text):
+        hindi_rules = [
+            (r"(?:अधिकतम\s*खुदरा\s*मूल्य|एम\.?\s*आर\.?\s*पी\.?|सभी\s*करों?\s*सहित)", "MRP", 0.90),
+            (r"(?:इकाई\s*विक्रय\s*मूल्य)", "UNIT_SALE_PRICE", 0.88),
+            (r"(?:शुद्ध\s*(?:वजन|भार|मात्रा)|कुल\s*वजन|\d+\s*(?:ग्राम|किग्रा|मिली|लीटर))", "NET_QUANTITY", 0.88),
+            (r"(?:उत्पादन\s*तिथि|निर्माण\s*तिथि)", "MFG_DATE", 0.88),
+            (r"(?:समाप्ति\s*तिथि|बेस्ट\s*बिफोर)", "EXPIRY_DATE", 0.88),
+            (r"(?:निर्माता|द्वारा\s*निर्मित|पैकर|पैक\s*किया)", "MANUFACTURER", 0.87),
+            (r"(?:ग्राहक\s*सेवा|उपभोक्ता\s*सेवा)", "CUSTOMER_CARE", 0.87),
+            (r"(?:मूल\s*देश|भारत\s*में\s*निर्मित)", "COUNTRY_OF_ORIGIN", 0.88),
+        ]
+        for pat, label, conf in hindi_rules:
+            if re.search(pat, text):
+                return {
+                    "predicted_field": label,
+                    "ml_confidence": conf,
+                    "top_predictions": [{"field": label, "confidence": conf}],
+                }
+
     art = _load_declaration_artifacts()
     w_vec = _word_tfidf(text, art["word_vocab"], art["word_idf"], art["word_dim"])
     c_vec = _char_wb_tfidf(text, art["char_vocab"], art["char_idf"], art["char_dim"])

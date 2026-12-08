@@ -455,3 +455,55 @@ describe('HITL Re-Evaluation (Instant live evaluation without OCR)', () => {
   });
 });
 
+describe('Normalizer — Spatial Vertical Column Stitching & Hindi Declarations', () => {
+  test('stitches vertically stacked MRP ₹ + 64.00 + (INCL. OF ALL TAXES) across interleaved blocks', () => {
+    const blocks = [
+      { text: '64.00', confidence: 0.96, bounding_box: { x_min: 162, y_min: 310, x_max: 205, y_max: 332 } },
+      { text: 'FSSAI Lic. No. 10013051000552', confidence: 0.94, bounding_box: { x_min: 20, y_min: 140, x_max: 110, y_max: 165 } },
+      { text: 'MRP ₹', confidence: 0.98, bounding_box: { x_min: 158, y_min: 350, x_max: 198, y_max: 375 } },
+      { text: '(INCL. OF ALL TAXES)', confidence: 0.95, bounding_box: { x_min: 156, y_min: 382, x_max: 225, y_max: 405 } },
+    ];
+    const decls = normalizeDeclarations(blocks);
+    expect(decls.mrp).toBeDefined();
+    expect(decls.mrp.normalizedValue.amount).toBe(64);
+    expect(decls.mrp.normalizedValue.inclTaxes).toBe(true);
+  });
+
+  test('stitches split vertical USP, Mfg Date (OCT. 2025) & Expiry Date (SEPT. 2027) without cross-claiming', () => {
+    const blocks = [
+      { text: 'EXPIRYDATE', confidence: 0.99, bounding_box: { x_min: 140, y_min: 100, x_max: 195, y_max: 122 } },
+      { text: 'SEPT. 2027', confidence: 0.98, bounding_box: { x_min: 140, y_min: 128, x_max: 210, y_max: 148 } },
+      { text: 'MFG.DATE', confidence: 0.99, bounding_box: { x_min: 140, y_min: 235, x_max: 195, y_max: 256 } },
+      { text: 'OCT. 2025', confidence: 0.99, bounding_box: { x_min: 140, y_min: 262, x_max: 205, y_max: 282 } },
+      { text: 'UNITSALEPRICE:RS.', confidence: 0.96, bounding_box: { x_min: 140, y_min: 310, x_max: 225, y_max: 332 } },
+      { text: '0.64 / g', confidence: 0.98, bounding_box: { x_min: 145, y_min: 338, x_max: 195, y_max: 360 } },
+    ];
+    const decls = normalizeDeclarations(blocks);
+    expect(decls.expiry_date).toBeDefined();
+    expect(decls.expiry_date.normalizedValue.formatted).toBe('09/2027');
+    expect(decls.mfg_date).toBeDefined();
+    expect(decls.mfg_date.normalizedValue.formatted).toBe('10/2025');
+    expect(decls.unit_sale_price).toBeDefined();
+    expect(decls.unit_sale_price.normalizedValue.amount).toBe(0.64);
+    expect(decls.unit_sale_price.normalizedValue.baseUnit).toBe('g');
+  });
+
+  test('parses Hindi Devanagari statutory declarations (MRP, Net Quantity, USP)', () => {
+    const blocks = [
+      makeBlock('अधिकतम खुदरा मूल्य: ₹ 64.00 (सभी करों सहित)'),
+      makeBlock('शुद्ध वजन: 100 ग्राम'),
+      makeBlock('इकाई विक्रय मूल्य: ₹ 0.64 / ग्राम'),
+    ];
+    const decls = normalizeDeclarations(blocks);
+    expect(decls.mrp).toBeDefined();
+    expect(decls.mrp.normalizedValue.amount).toBe(64);
+    expect(decls.mrp.normalizedValue.inclTaxes).toBe(true);
+    expect(decls.net_quantity).toBeDefined();
+    expect(decls.net_quantity.normalizedValue.magnitude).toBe(100);
+    expect(decls.net_quantity.normalizedValue.unit).toBe('g');
+    expect(decls.unit_sale_price).toBeDefined();
+    expect(decls.unit_sale_price.normalizedValue.amount).toBe(0.64);
+    expect(decls.unit_sale_price.normalizedValue.baseUnit).toBe('g');
+  });
+});
+

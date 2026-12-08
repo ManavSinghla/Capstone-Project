@@ -1,8 +1,9 @@
 FROM python:3.11-slim
 
-# System packages needed by OpenCV and PaddleOCR
+# System packages needed by OpenCV, PaddleOCR, and Hindi Devanagari Tesseract OCR
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 libgomp1 libglib2.0-0 libsm6 libxrender1 libxext6 \
+    tesseract-ocr tesseract-ocr-hin \
     && rm -rf /var/lib/apt/lists/*
 
 # Create a non-root user (UID 1000) for security and Hugging Face Spaces compatibility

@@ -29,6 +29,10 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from app.core.config import settings
 from app.engines.mock_engine import MockOCREngine
+from app.engines.multiorient_hindi_ocr import (
+    extract_hindi_blocks,
+    extract_rotated_vertical_blocks,
+)
 from app.ml.inference import (
     analyze_text_blocks,
     get_evaluation_report,
@@ -202,6 +206,11 @@ async def process_image(
             for cand in extra_blocks:
                 if not any(_bbox_iou(cand.bounding_box, ex.bounding_box) >= 0.4 for ex in text_blocks):
                     text_blocks.append(cand)
+
+        # Recover 90-degree rotated vertical stamped strips (MRP, USP, Dates) and Hindi Devanagari labels
+        if not is_mock:
+            text_blocks = extract_rotated_vertical_blocks(engine, scaled_image, text_blocks)
+            text_blocks = extract_hindi_blocks(scaled_image, text_blocks)
     except Exception as exc:  # noqa: BLE001
         logger.exception("OCR extraction failed at runtime: %s", exc)
         raise HTTPException(

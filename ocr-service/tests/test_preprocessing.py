@@ -145,3 +145,74 @@ def test_preprocess_color_ocr_preserves_channels_and_upscales():
     assert out_hi.shape[0] > img.shape[0]
     assert out_hi.shape[2] == 3
 
+
+def test_extract_rotated_vertical_blocks_recovers_white_band_mrp_and_dates():
+    """Verify 90-degree rotated vertical white-stamped strip OCR recovery."""
+    import PIL.Image as PilImage
+    import PIL.ImageDraw as PilDraw
+    import PIL.ImageFont as PilFont
+    from app.engines.rapid_engine import RapidOCREngine
+    from app.engines.multiorient_hindi_ocr import extract_rotated_vertical_blocks
+
+    bg = np.full((620, 480, 3), (30, 30, 150), dtype=np.uint8)
+    pil = PilImage.fromarray(cv2.cvtColor(bg, cv2.COLOR_BGR2RGB))
+
+    strip = PilImage.new("RGB", (460, 130), (242, 242, 240))
+    sdraw = PilDraw.Draw(strip)
+    font = PilFont.load_default()
+    sdraw.text((16, 20), "MRP Rs. 64.00", font=font, fill=(25, 25, 25))
+    sdraw.text((16, 55), "OCT. 2025", font=font, fill=(35, 35, 35))
+    sdraw.text((220, 20), "EXPIRY DATE SEPT. 2027", font=font, fill=(25, 25, 25))
+    pil.paste(strip.rotate(90, expand=True), (165, 80))
+
+    scene = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+    engine = RapidOCREngine()
+    initial = engine.extract(scene)
+    enhanced = extract_rotated_vertical_blocks(engine, scene, initial)
+    joined = " ".join(b.text for b in enhanced)
+    assert "64.00" in joined
+    assert "2027" in joined
+
+
+def test_extract_hindi_blocks_recovers_devanagari_when_tesseract_hin_available():
+    """Verify Devanagari OCR extraction runs and preserves English blocks."""
+    import glob
+    import PIL.Image as PilImage
+    import PIL.ImageDraw as PilDraw
+    import PIL.ImageFont as PilFont
+    from app.engines.multiorient_hindi_ocr import (
+        _get_tesseract_hindi_config,
+        extract_hindi_blocks,
+    )
+    from app.schemas.ocr_schemas import BoundingBox, TextBlock
+
+    bin_path, _ = _get_tesseract_hindi_config()
+    if not bin_path:
+        return
+
+    deva_fonts = (
+        glob.glob("/System/Library/Fonts/*Devanagari*")
+        + glob.glob("/System/Library/Fonts/Supplemental/*Devanagari*")
+        + glob.glob("/usr/share/fonts/**/Noto*Devanagari*.ttf", recursive=True)
+    )
+    if not deva_fonts:
+        return
+
+    img = np.full((240, 520, 3), (240, 240, 240), dtype=np.uint8)
+    pil = PilImage.fromarray(img)
+    draw = PilDraw.Draw(pil)
+    draw.text((30, 60), "अधिकतम खुदरा मूल्य", font=PilFont.truetype(deva_fonts[0], 34), fill=(20, 20, 20))
+    bgr = cv2.cvtColor(np.array(pil), cv2.COLOR_RGB2BGR)
+
+    existing_eng = TextBlock(
+        id="eng-1",
+        text="MRP Rs. 64.00",
+        confidence=0.98,
+        bounding_box=BoundingBox(x_min=30, y_min=170, x_max=220, y_max=210),
+        estimated_font_height_px=24.0,
+    )
+    out = extract_hindi_blocks(bgr, [existing_eng])
+    texts = [b.text for b in out]
+    assert any("MRP Rs. 64.00" in t for t in texts)
+    assert any(any("\u0900" <= ch <= "\u097f" for ch in t) for t in texts)
+

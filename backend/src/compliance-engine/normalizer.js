@@ -13,37 +13,37 @@
 
 import { MIN_CONFIDENCE_THRESHOLD } from './types.js';
 
-// --- Indian Currency Patterns --------------------------------------------------
-const CURRENCY_REGEX = '(?:rs\\.?|\\u20B9|inr)?';
+// --- Indian Currency Patterns (English + Hindi Devanagari + OCR glyph variants) ---
+const CURRENCY_REGEX = '(?:rs\\.?|\\u20B9|inr|रु\\.?|रुपये)?';
 
-const TAX_CLAUSE_PATTERN = /\bincl(?:usive)?\.?\s*(?:of\s+)?all\s+tax(?:es)?\b/i;
+const TAX_CLAUSE_PATTERN = /(?:incl(?:usive)?\.?\s*(?:of\s*)?all\s*tax(?:es)?|सभी\s*करों?\s*सहित)(?=$|[\s.,;:)\]])/i;
 
 // --- Rule 6(1)(e): MRP ---------------------------------------------------------
 // Mandatory format: MRP inclusive of all taxes.
-// 1. With statutory taxes phrase:
+// Handles split/stamped tokens ("MRP ₹ 64.00", "MRPE 64.00", "M.R.P. 64 . 00", Hindi MRP)
+const MRP_LABEL_PREFIX = '(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price|अधिकतम\\s+खुदरा\\s+मूल्य|एम\\.?आर\\.?पी\\.?)';
 const MRP_WITH_TAXES_PATTERN = new RegExp(
-  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:\\/-)?\\s*(?:\\(?\\s*incl(?:usive)?\\.?\\s+(?:of\\s+)?all\\s+tax(?:es)?\\s*\\)?)`,
+  `${MRP_LABEL_PREFIX}[\\s:.-]*(?:rs\\.?|\\u20B9|inr|रु\\.?|re\\.?|[efz])?\\s*([\\d,]+(?:\\s*\\.\\s*\\d{1,2})?)\\s*(?:\\/-)?\\s*(?:\\(?\\s*(?:incl(?:usive)?\\.?\\s*(?:of\\s*)?all\\s*tax(?:es)?|सभी\\s*करों?\\s*सहित)\\s*\\)?)`,
   'i'
 );
 
 // 2. Bare MRP without taxes phrase (triggers non-compliance in rule evaluation):
 const MRP_BARE_PATTERN = new RegExp(
-  `(?:m\\.?r\\.?p\\.?|maximum\\s+retail\\s+price)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,2})?)\\s*(?:\\/-)?`,
+  `${MRP_LABEL_PREFIX}[\\s:.-]*(?:rs\\.?|\\u20B9|inr|रु\\.?|re\\.?|[efz])?\\s*([\\d,]+(?:\\s*\\.\\s*\\d{1,2})?)\\s*(?:\\/-)?`,
   'i'
 );
 
 // --- Rule 6(11): Unit Sale Price (USP) -----------------------------------------
-// Accepts: "Unit Sale Price: Rs. 0.60/g", "USP: ₹0.425 per g", "USP: Rs. 1.20 / ml", "USP: ₹50.00 per kg"
+// Accepts: "Unit Sale Price: Rs. 0.60/g", "UNIT SALE PRICE : ₹ 0.64 / g", Hindi USP
 const USP_PATTERN = new RegExp(
-  `(?:unit\\s+sale\\s+price|u\\.?s\\.?p\\.?)\\s*:?\\s*${CURRENCY_REGEX}\\s*([\\d,]+(?:\\.\\d{1,4})?)\\s*(?:\\/|per\\s+)\\s*(g|kg|gm|gms|ml|l|ltr|litres?|liters?|cm|m|meters?|metres?|no|nos?\\.?|pieces?|pcs|units?|u|n)\\b`,
+  `(?:unit\\s*sale\\s*price|u\\.?s\\.?p\\.?|इकाई\\s*विक्रय\\s*मूल्य)[\\s:.-]*(?:rs\\.?|\\u20B9|inr|रु\\.?|re\\.?|[efz])?\\s*([\\d,]+(?:\\s*\\.\\s*\\d{1,4})?)\\s*(?:\\/|per\\s+|प्रति\\s+)\\s*(g|kg|gm|gms|ml|l|ltr|litres?|liters?|cm|m|meters?|metres?|no|nos?\\.?|pieces?|pcs|units?|u|n|ग्राम|किग्रा)(?=$|[\\s.,;:)/\\]])`,
   'i'
 );
 
 // --- Rule 6(1)(c): Net Quantity ------------------------------------------------
-// Standard metric units under Second Schedule: g, kg, ml, l, m, cm, mm, N, U
-// Also captures common non-standard units (oz, lb) so Rule 6(1)(c) can flag them.
+// Standard metric units under Second Schedule: g, kg, ml, l, m, cm, mm, N, U (plus Hindi labels)
 const NET_QTY_PATTERN =
-  /(?:net\s+(?:wt\.?|weight|qty\.?|quantity|content|vol\.?|volume)|qty\.?|weight|quantity|contents)\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|grams?|l|ltr|litres?|liters?|ml|milli\s*litres?|cm|mm|m|meters?|metres?|nos?\.?|pieces?|pcs|units?|oz|ounces?|lbs?|pounds?|u|n)\b/i;
+  /(?:net\s+(?:wt\.?|weight|qty\.?|quantity|content|vol\.?|volume)|शुद्ध\s*(?:वजन|भार|मात्रा)|कुल\s*वजन|qty\.?|weight|quantity|contents)\s*:?\s*([\d,]+(?:\.\d+)?)\s*(kg|g|gm|gms|grams?|l|ltr|litres?|liters?|ml|milli\s*litres?|cm|mm|m|meters?|metres?|nos?\.?|pieces?|pcs|units?|oz|ounces?|lbs?|pounds?|u|n|ग्राम|किलोग्राम|मिली|लीटर)(?=$|[\s.,;:)\]])/i;
 
 // Fallback short net qty pattern (e.g. "200 g", "500 ml" when label is concise)
 const NET_QTY_SHORT_PATTERN =
@@ -54,18 +54,18 @@ const NET_QTY_SHORT_PATTERN =
 const MFG_NUMERIC_PATTERN =
   /(?:mfg\.?|mfd\.?|manufactured|packing|packed|pkd)\s*(?:date|on)?\s*:?\s*(?:(\d{1,2})[\/\-])?(\d{1,2})[\/\-](\d{2,4})/i;
 
-// 2. Named month: "Mfg: OCT 2024", "Manufactured: October 2026", "Packed: Jan 2025"
+// 2. Named month: "Mfg: OCT 2024", "Mfg. Date OCT. 2025", "Manufactured: October 2026"
 const MFG_TEXT_PATTERN =
-  /(?:mfg\.?|mfd\.?|manufactured|packing|packed|pkd)\s*(?:date|on)?\s*:?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[\s\.\/\-](\d{2,4})/i;
+  /(?:mfg\.?|mfd\.?|manufactured|packing|packed|pkd|उत्पादन|निर्माण)\s*(?:date|on|तिथि)?\s*:?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[\s\.\/\-]+(\d{2,4})/i;
 
 // --- Rule 6(1)(da): Expiry Date / Best Before ----------------------------------
 // 1. Explicit Expiry: "Expiry Date: 10/2027", "EXP: 12/2025", "Best Before: 06/2026", "Use by: 15/08/2026"
 const EXPIRY_NUMERIC_PATTERN =
-  /(?:exp\.?|expiry|best\s+before|use\s+by)\s*(?:date)?\s*:?\s*(?:(\d{1,2})[\/\-])?(\d{1,2})[\/\-](\d{2,4})/i;
+  /(?:exp\.?|expiry|best\s+before|use\s+by|समाप्ति)\s*(?:date|तिथि)?\s*:?\s*(?:(\d{1,2})[\/\-])?(\d{1,2})[\/\-](\d{2,4})/i;
 
-// 2. Named month expiry: "Best Before: Nov 2026", "EXP: Dec 2025"
+// 2. Named month expiry: "Best Before: Nov 2026", "EXPIRY DATE SEPT. 2027"
 const EXPIRY_TEXT_PATTERN =
-  /(?:exp\.?|expiry|best\s+before|use\s+by)\s*(?:date)?\s*:?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[\s\.\/\-](\d{2,4})/i;
+  /(?:exp\.?|expiry|best\s+before|use\s+by|समाप्ति)\s*(?:date|तिथि)?\s*:?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[\s\.\/\-]+(\d{2,4})/i;
 
 // 3. Duration phrase: "Best Before 12 Months from Mfg", "Use within 180 days of pkd"
 const EXPIRY_DURATION_PATTERN =
@@ -95,7 +95,7 @@ const COUNTRY_ORIGIN_PATTERN =
 
 // --- Rule 6(1)(b): Generic / Common Name ---------------------------------------
 const GENERIC_NAME_PATTERN =
-  /(?:generic\s+name|commodity|product\s+name|item)\s*:?\s*([a-zA-Z0-9\s\(\)\-]{3,40})/i;
+  /(?:generic\s+name|commodity|product\s+name|item|सामान्य\s+नाम)\s*:?\s*([\p{L}0-9\s\(\)\-]{2,50})/iu;
 
 // --- Rule 6(2): Consumer Care Details ------------------------------------------
 const PHONE_PATTERN =
@@ -126,10 +126,10 @@ function normalizeYear(yearStr) {
  */
 function normalizeUnit(unitStr) {
   const u = unitStr.toLowerCase().trim();
-  if (['g', 'gm', 'gms', 'gram', 'grams'].includes(u)) return 'g';
-  if (['kg', 'kgs', 'kilogram', 'kilograms'].includes(u)) return 'kg';
-  if (['ml', 'milli litres', 'millilitres', 'milliliters'].includes(u)) return 'ml';
-  if (['l', 'ltr', 'litre', 'litres', 'liter', 'liters'].includes(u)) return 'l';
+  if (['g', 'gm', 'gms', 'gram', 'grams', 'ग्राम'].includes(u)) return 'g';
+  if (['kg', 'kgs', 'kilogram', 'kilograms', 'किग्रा', 'किलोग्राम'].includes(u)) return 'kg';
+  if (['ml', 'milli litres', 'millilitres', 'milliliters', 'मिली'].includes(u)) return 'ml';
+  if (['l', 'ltr', 'litre', 'litres', 'liter', 'liters', 'लीटर'].includes(u)) return 'l';
   if (['cm', 'centimetre', 'centimeter'].includes(u)) return 'cm';
   if (['mm', 'millimetre', 'millimeter'].includes(u)) return 'mm';
   if (['m', 'meter', 'metre', 'meters', 'metres'].includes(u)) return 'm';
@@ -155,7 +155,7 @@ export function parseBlockFields(block) {
       parsed: {
         ...base,
         normalizedValue: {
-          amount: parseFloat(mrpTaxMatch[1].replace(/,/g, '')),
+          amount: parseFloat(mrpTaxMatch[1].replace(/[,\s]/g, '')),
           currency: 'INR',
           inclTaxes: true,
         },
@@ -169,7 +169,7 @@ export function parseBlockFields(block) {
         parsed: {
           ...base,
           normalizedValue: {
-            amount: parseFloat(mrpBareMatch[1].replace(/,/g, '')),
+            amount: parseFloat(mrpBareMatch[1].replace(/[,\s]/g, '')),
             currency: 'INR',
             inclTaxes: false,
           },
@@ -187,7 +187,7 @@ export function parseBlockFields(block) {
       parsed: {
         ...base,
         normalizedValue: {
-          amount: parseFloat(uspMatch[1].replace(/,/g, '')),
+          amount: parseFloat(uspMatch[1].replace(/[,\s]/g, '')),
           baseUnit: normalizeUnit(rawUnit),
           rawUnit,
           currency: 'INR',
@@ -692,6 +692,75 @@ export function normalizeDeclarations(textBlocks = []) {
         const triMatches = parseBlockFields(triBlock);
         for (const { fieldName, parsed } of triMatches) {
           if (fieldName === 'manufacturer' && (!declarations.manufacturer || !declarations.manufacturer.normalizedValue.pincode)) {
+            mergeParsed('manufacturer', parsed);
+          }
+        }
+      }
+    }
+  }
+
+  // Pass 2B: Spatial Proximity & Vertical Column Stitching
+  // Handles sideways/stamped white strips where "64.00" sits vertically above "MRP ₹"
+  // or "0.64 / g" sits adjacent to "UNIT SALE PRICE : ₹" with other left-column blocks in between.
+  const KEYWORD_STITCH_RE =
+    /(?:m\.?r\.?p\.?|unit\s*sale\s*price|u\.?s\.?p\.?|mfg|mfd|exp|expiry|best\s+before|net\s*(?:wt|qty|weight)|lot\s*no|अधिकतम|इकाई|शुद्ध|उत्पादन|निर्माण|समाप्ति)/i;
+  const fieldClaimedValueBlock = {};
+  for (let i = 0; i < validBlocks.length; i += 1) {
+    const b1 = validBlocks[i];
+    if (!b1.bounding_box || !KEYWORD_STITCH_RE.test(b1.text)) continue;
+    const bb1 = b1.bounding_box;
+    const cx1 = 0.5 * (bb1.x_min + bb1.x_max);
+    const cy1 = 0.5 * (bb1.y_min + bb1.y_max);
+    const w1 = Math.max(12, bb1.x_max - bb1.x_min);
+    const h1 = Math.max(12, bb1.y_max - bb1.y_min);
+
+    const neighbors = [];
+    for (let j = 0; j < validBlocks.length; j += 1) {
+      if (i === j) continue;
+      const b2 = validBlocks[j];
+      const bb2 = b2.bounding_box;
+      if (!bb2) continue;
+      // Never stitch across two distinct statutory keywords (prevents "MFG.DATE" + "EXPIRYDATE")
+      if (KEYWORD_STITCH_RE.test(b2.text) && !TAX_CLAUSE_PATTERN.test(b2.text)) continue;
+      const cx2 = 0.5 * (bb2.x_min + bb2.x_max);
+      const cy2 = 0.5 * (bb2.y_min + bb2.y_max);
+      const w2 = Math.max(12, bb2.x_max - bb2.x_min);
+      const h2 = Math.max(12, bb2.y_max - bb2.y_min);
+      const dx = Math.abs(cx1 - cx2);
+      const dy = Math.abs(cy1 - cy2);
+      const refSize = Math.max(w1, h1, w2, h2, 24);
+      const sameCol = dx <= Math.max(w1, w2, 30) * 1.6 && dy <= refSize * 2.5;
+      const sameRow = dy <= Math.max(h1, h2, 24) * 1.6 && dx <= refSize * 2.5;
+      if (sameCol || sameRow) {
+        neighbors.push({ b2, j, dist: Math.hypot(dx, dy) });
+      }
+    }
+    neighbors.sort((a, b) => a.dist - b.dist);
+
+    for (const { b2, j } of neighbors.slice(0, 6)) {
+      const candTexts = [
+        `${b1.text.trim()} ${b2.text.trim()}`,
+        `${b2.text.trim()} ${b1.text.trim()}`,
+      ];
+      for (const cand of candTexts) {
+        const stBlock = {
+          ...b1,
+          text: cand,
+          confidence: Math.min(Number(b1.confidence ?? 0.9), Number(b2.confidence ?? 0.9)),
+        };
+        for (const { fieldName, parsed } of parseBlockFields(stBlock)) {
+          // Prevent a date value block (e.g. "SEPT.2027") already matched to EXPIRY from being claimed by MFG
+          const opposingField =
+            fieldName === 'mfg_date' ? 'expiry_date' : fieldName === 'expiry_date' ? 'mfg_date' : null;
+          if (opposingField && fieldClaimedValueBlock[opposingField] === j) {
+            continue;
+          }
+          if (!declarations[fieldName]) {
+            mergeParsed(fieldName, parsed);
+            fieldClaimedValueBlock[fieldName] = j;
+          } else if (fieldName === 'mrp' && !declarations.mrp.normalizedValue.inclTaxes && parsed.normalizedValue.inclTaxes) {
+            mergeParsed('mrp', parsed);
+          } else if (fieldName === 'manufacturer' && !declarations.manufacturer.normalizedValue.pincode && parsed.normalizedValue.pincode) {
             mergeParsed('manufacturer', parsed);
           }
         }
