@@ -1,0 +1,2646 @@
+{
+  "datasetName": "packaged_products_100_ppocrv4",
+  "totalProducts": 100,
+  "ocrEngine": "RapidOCREngine_PP_OCRv4_ONNX",
+  "cameraCalibration": {
+    "rmsReprojectionErrorPx": 0.0563,
+    "distortionCoefficients": [
+      -0.272357,
+      0.170544,
+      0.000156,
+      -3.6e-05,
+      0.0
+    ],
+    "cameraMatrix": [
+      [
+        780.1984,
+        0.0,
+        450.4753
+      ],
+      [
+        0.0,
+        780.1444,
+        360.2548
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ]
+  },
+  "strataCounts": {
+    "clean_aruco_planar": 14,
+    "planar_tilted_contour": 12,
+    "lens_distorted_wide_angle": 10,
+    "cylindrical_full_wrap": 10,
+    "cylindrical_partial_incomplete": 6,
+    "glare_hotspot_region": 12,
+    "defocus_motion_blur": 10,
+    "shadow_and_low_contrast": 8,
+    "confirmed_missing_mandatory": 10,
+    "conflict_and_duplicate": 8
+  },
+  "products": [
+    {
+      "caseId": "prod-001",
+      "category": "Biscuits & Bakery",
+      "productName": "Choco Crunch Biscuits",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-002",
+      "category": "Biscuits & Bakery",
+      "productName": "Butter Marie Cookies",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "customer_care"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_2_CUSTOMER_CARE"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-003",
+      "category": "Biscuits & Bakery",
+      "productName": "Oats Digestive Biscuit",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-004",
+      "category": "Biscuits & Bakery",
+      "productName": "Cashew Rusk",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-005",
+      "category": "Biscuits & Bakery",
+      "productName": "Milk Cream Wafers",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-006",
+      "category": "Biscuits & Bakery",
+      "productName": "Multigrain Crackers",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-007",
+      "category": "Biscuits & Bakery",
+      "productName": "Jeera Puff Biscuits",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-008",
+      "category": "Biscuits & Bakery",
+      "productName": "Almond Shortbread",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-009",
+      "category": "Snacks & Namkeen",
+      "productName": "Classic Salted Chips",
+      "stratum": "cylindrical_partial_incomplete",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-010",
+      "category": "Snacks & Namkeen",
+      "productName": "Masala Bhujia Sev",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-011",
+      "category": "Snacks & Namkeen",
+      "productName": "Roasted Makhana",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-012",
+      "category": "Snacks & Namkeen",
+      "productName": "Tangy Tomato Rings",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-013",
+      "category": "Snacks & Namkeen",
+      "productName": "Punjabi Tadka Mix",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-014",
+      "category": "Snacks & Namkeen",
+      "productName": "Crispy Corn Puffs",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "OTHER",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-015",
+      "category": "Snacks & Namkeen",
+      "productName": "Pepper Banana Chips",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-016",
+      "category": "Snacks & Namkeen",
+      "productName": "Moong Dal Crunch",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-017",
+      "category": "Snacks & Namkeen",
+      "productName": "Spiced Peanut Cracker",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-018",
+      "category": "Beverages & Juices",
+      "productName": "Mango Nectar Juice",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-019",
+      "category": "Beverages & Juices",
+      "productName": "Sparkling Lemon Soda",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-020",
+      "category": "Beverages & Juices",
+      "productName": "Cold Brew Coffee Can",
+      "stratum": "cylindrical_partial_incomplete",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-021",
+      "category": "Beverages & Juices",
+      "productName": "Pomegranate Elixir",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-022",
+      "category": "Beverages & Juices",
+      "productName": "Electrolyte Hydration",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-023",
+      "category": "Beverages & Juices",
+      "productName": "Ginger Ale Tonic",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-024",
+      "category": "Beverages & Juices",
+      "productName": "Guava Fruit Drink",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "customer_care"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_2_CUSTOMER_CARE"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-025",
+      "category": "Beverages & Juices",
+      "productName": "Iced Peach Tea",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-026",
+      "category": "Beverages & Juices",
+      "productName": "Coconut Water Pack",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-027",
+      "category": "Edible Oils & Ghee",
+      "productName": "Pure Cow Ghee",
+      "stratum": "cylindrical_partial_incomplete",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-028",
+      "category": "Edible Oils & Ghee",
+      "productName": "Refined Sunflower Oil",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "OTHER",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-029",
+      "category": "Edible Oils & Ghee",
+      "productName": "Cold Pressed Mustard Oil",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-030",
+      "category": "Edible Oils & Ghee",
+      "productName": "Extra Virgin Olive Oil",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-031",
+      "category": "Edible Oils & Ghee",
+      "productName": "Groundnut Cooking Oil",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-032",
+      "category": "Edible Oils & Ghee",
+      "productName": "Rice Bran Heart Oil",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-033",
+      "category": "Edible Oils & Ghee",
+      "productName": "Virgin Coconut Oil",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-034",
+      "category": "Edible Oils & Ghee",
+      "productName": "Sesame Til Oil",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-035",
+      "category": "Dairy & Infant Food",
+      "productName": "Full Cream Milk Powder",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-036",
+      "category": "Dairy & Infant Food",
+      "productName": "Probiotic Curd Cup",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-037",
+      "category": "Dairy & Infant Food",
+      "productName": "Malted Health Drink",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-038",
+      "category": "Dairy & Infant Food",
+      "productName": "Whey Protein Cocoa",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-039",
+      "category": "Dairy & Infant Food",
+      "productName": "Cheddar Cheese Block",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-040",
+      "category": "Dairy & Infant Food",
+      "productName": "Unsalted Cooking Butter",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-041",
+      "category": "Dairy & Infant Food",
+      "productName": "Toned UHT Milk",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-042",
+      "category": "Dairy & Infant Food",
+      "productName": "Lactose Free Formula",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-043",
+      "category": "Spices & Pulses",
+      "productName": "Turmeric Haldi Powder",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-044",
+      "category": "Spices & Pulses",
+      "productName": "Kashmiri Chili Powder",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-045",
+      "category": "Spices & Pulses",
+      "productName": "Garam Masala Blend",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-046",
+      "category": "Spices & Pulses",
+      "productName": "Unpolished Toor Dal",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-047",
+      "category": "Spices & Pulses",
+      "productName": "Organic Chana Besan",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-048",
+      "category": "Spices & Pulses",
+      "productName": "Coriander Dhania Powder",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-049",
+      "category": "Spices & Pulses",
+      "productName": "Whole Cumin Jeera",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-050",
+      "category": "Spices & Pulses",
+      "productName": "Black Peppercorns",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-051",
+      "category": "Spices & Pulses",
+      "productName": "Cardamom Pods",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-052",
+      "category": "Chocolates & Sweets",
+      "productName": "Dark 70% Cacao Bar",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-053",
+      "category": "Chocolates & Sweets",
+      "productName": "Hazelnut Praline Box",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "mrp"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_1_E_MRP"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-054",
+      "category": "Chocolates & Sweets",
+      "productName": "Belgian Truffle Pack",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-055",
+      "category": "Chocolates & Sweets",
+      "productName": "Mint Candy Tin",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-056",
+      "category": "Chocolates & Sweets",
+      "productName": "Roasted Almond Dragees",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "OTHER",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-057",
+      "category": "Chocolates & Sweets",
+      "productName": "Caramel Toffee Jar",
+      "stratum": "cylindrical_partial_incomplete",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-058",
+      "category": "Chocolates & Sweets",
+      "productName": "Strawberry Jelly Bites",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-059",
+      "category": "Chocolates & Sweets",
+      "productName": "Imported Cocoa Wafers",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "mrp"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_1_E_MRP"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-060",
+      "category": "Cosmetics & Skincare",
+      "productName": "Aloe Vera Gel Tube",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-061",
+      "category": "Cosmetics & Skincare",
+      "productName": "Vitamin C Serum 30ml",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-062",
+      "category": "Cosmetics & Skincare",
+      "productName": "SPF 50 Sunscreen",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "OTHER",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-063",
+      "category": "Cosmetics & Skincare",
+      "productName": "Herbal Face Wash",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-064",
+      "category": "Cosmetics & Skincare",
+      "productName": "Shea Body Butter",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-065",
+      "category": "Cosmetics & Skincare",
+      "productName": "Charcoal Peel Mask",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-066",
+      "category": "Cosmetics & Skincare",
+      "productName": "Rosewater Mist Spray",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-067",
+      "category": "Cosmetics & Skincare",
+      "productName": "Argan Hair Serum",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "mrp"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_1_E_MRP"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-068",
+      "category": "Cosmetics & Skincare",
+      "productName": "Lip Balm Stick",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "customer_care"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_2_CUSTOMER_CARE"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-069",
+      "category": "OTC Pharma & Care",
+      "productName": "Antiseptic Liquid 250ml",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-070",
+      "category": "OTC Pharma & Care",
+      "productName": "Electrolytes ORS Pack",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-071",
+      "category": "OTC Pharma & Care",
+      "productName": "Cough Relief Syrup",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-072",
+      "category": "OTC Pharma & Care",
+      "productName": "Pain Relief Balm",
+      "stratum": "cylindrical_partial_incomplete",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-073",
+      "category": "OTC Pharma & Care",
+      "productName": "Vitamin D3 Chewables",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-074",
+      "category": "OTC Pharma & Care",
+      "productName": "Bandage Sterile Box",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-075",
+      "category": "OTC Pharma & Care",
+      "productName": "Hand Sanitizer Gel",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-076",
+      "category": "OTC Pharma & Care",
+      "productName": "Saline Nasal Spray",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-077",
+      "category": "Home Care & Cleaners",
+      "productName": "Liquid Dishwash Gel",
+      "stratum": "glare_hotspot_region",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-078",
+      "category": "Home Care & Cleaners",
+      "productName": "Laundry Detergent Pod",
+      "stratum": "cylindrical_partial_incomplete",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-079",
+      "category": "Home Care & Cleaners",
+      "productName": "Citrus Floor Cleaner",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-080",
+      "category": "Home Care & Cleaners",
+      "productName": "Glass Shine Spray",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-081",
+      "category": "Home Care & Cleaners",
+      "productName": "Fabric Conditioner",
+      "stratum": "lens_distorted_wide_angle",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-082",
+      "category": "Home Care & Cleaners",
+      "productName": "Bathroom Scale Remover",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "customer_care"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_2_CUSTOMER_CARE"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-083",
+      "category": "Home Care & Cleaners",
+      "productName": "Kitchen Degreaser",
+      "stratum": "defocus_motion_blur",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [
+        "mfg_date",
+        "customer_care"
+      ],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-084",
+      "category": "Home Care & Cleaners",
+      "productName": "Pine Surface Wash",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "OTHER",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-085",
+      "category": "Frozen & Canned",
+      "productName": "Sweet Corn Kernel Tin",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-086",
+      "category": "Frozen & Canned",
+      "productName": "Canned Baked Beans",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-087",
+      "category": "Frozen & Canned",
+      "productName": "Coconut Milk Can",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-088",
+      "category": "Frozen & Canned",
+      "productName": "Peaches in Syrup Tin",
+      "stratum": "shadow_and_low_contrast",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-089",
+      "category": "Frozen & Canned",
+      "productName": "Tomato Puree Carton",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "mrp"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_1_E_MRP"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-090",
+      "category": "Frozen & Canned",
+      "productName": "Canned Chickpeas",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-091",
+      "category": "Frozen & Canned",
+      "productName": "Frozen Green Peas",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-092",
+      "category": "Frozen & Canned",
+      "productName": "Frozen Mixed Veg",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-093",
+      "category": "Breakfast & Tea",
+      "productName": "Assam Gold Leaf Tea",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-094",
+      "category": "Breakfast & Tea",
+      "productName": "Rolled Oats 1kg",
+      "stratum": "cylindrical_full_wrap",
+      "packageShape": "CYLINDRICAL",
+      "dimensions": {
+        "height_cm": 14.0,
+        "circumference_cm": 22.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-095",
+      "category": "Breakfast & Tea",
+      "productName": "Corn Flakes Honey",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "mrp"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_1_E_MRP"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-096",
+      "category": "Breakfast & Tea",
+      "productName": "Arabica Roast Beans",
+      "stratum": "conflict_and_duplicate",
+      "packageShape": "OTHER",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": false
+    },
+    {
+      "caseId": "prod-097",
+      "category": "Breakfast & Tea",
+      "productName": "Peanut Butter Crunchy",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-098",
+      "category": "Breakfast & Tea",
+      "productName": "Muesli Fruit & Nut",
+      "stratum": "confirmed_missing_mandatory",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "country_of_origin"
+      ],
+      "gtMissing": [
+        "customer_care"
+      ],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [
+        "RULE_6_2_CUSTOMER_CARE"
+      ],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-099",
+      "category": "Breakfast & Tea",
+      "productName": "Darjeeling Green Tea",
+      "stratum": "clean_aruco_planar",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    },
+    {
+      "caseId": "prod-100",
+      "category": "Breakfast & Tea",
+      "productName": "InstantFilter Coffee",
+      "stratum": "planar_tilted_contour",
+      "packageShape": "RECTANGULAR",
+      "dimensions": {
+        "height_cm": 14.0,
+        "width_cm": 12.0
+      },
+      "gtPresent": [
+        "generic_name",
+        "net_quantity",
+        "mrp",
+        "manufacturer",
+        "mfg_date",
+        "expiry_date",
+        "customer_care",
+        "country_of_origin"
+      ],
+      "gtMissing": [],
+      "gtUnreadableInitial": [],
+      "gtNonCompliantRules": [],
+      "gtAllPanelsCovered": true
+    }
+  ]
+}

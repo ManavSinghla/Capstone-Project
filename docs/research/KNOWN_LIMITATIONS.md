@@ -6,16 +6,14 @@ This document records verified technical, environmental, dataset, and regulatory
 
 ## 1. Technical & Experimental Limitations
 
-1. **Absence of Real-World Annotated Photography (`REAL_WORLD`, $n = 0$):**
-   - No real-world packaged-commodity photographs (`IndiaPack-Real`) are included in `datasets/` or annotated in `backend/storage/uploads/_benchmarks/annotations/`. Consequently, `REAL_WORLD` benchmark results report `sampleCount: 0` and `status: "NO_REAL_WORLD_ANNOTATIONS_YET"`.
-   - Synthetic OpenCV rendering (`n=30`) and entity-disjoint text/layout simulation (`n=40`) validate pipeline math, calibration, fusion, negative evidence, and rule execution, but **do not substitute for empirical field accuracy on real retail camera captures** (reflective foils, crinkled pouches, uneven ink bleed, motion blur).
-2. **Local Runtime Uses `SYNTHETIC_OPTICAL_MODEL` Instead of `PaddleOCREngine`:**
-   - The local Windows Python `3.14.7` runtime lacks `paddleocr` and `paddlepaddle` (`ocr-service/requirements.txt` pins `paddleocr==2.7.3`, `numpy<2.0`, `opencv-python-headless<4.11`).
-   - Thus, all current benchmark runs record `environmentMeta.ocrEngineMode = "SYNTHETIC_OPTICAL_MODEL"`, conditioning block recovery on actual rendered glyph height and OpenCV telemetry rather than live PaddleOCR neural inference. Real `PaddleOCREngine` execution requires the Docker/Linux runtime (`ocr-service/Dockerfile`).
-3. **No Camera Intrinsic Matrix / Radial Distortion Calibration:**
-   - `local_calibrator.py` estimates 2D planar homographies (`ARUCO_MARKER`, `PLANAR_HOMOGRAPHY`) and cylindrical surface arc unwarping (`CYLINDRICAL_RECTIFICATION`), not full 3D camera intrinsic matrices ($K$) or lens radial distortion coefficients ($k_1, k_2$). Severe wide-angle lens barrel distortion near frame edges is approximated via homography reprojection residual and `uncertainty_std_ratio` rather than calibrated out via chessboard intrinsics.
-4. **Heuristic Cylindrical Geometry Assumptions:**
-   - Cylindrical calibration assumes a vertical cylinder axis aligned roughly with the image $y$-axis, circular cross-section ($R_{\text{px}} = bw/2$), and valid label readability within $|\phi| \le 58^\circ$. Conical bottles, tilted cylinders, or non-circular cross-sections experience residual foreshortening error.
+1. **Distinction Between Rendered 100-Product PP-OCRv4 Benchmark (`n = 100`) and Handheld Retail Corpus (`REAL_WORLD`, `n = 0`):**
+   - While `ml/benchmark/real_world_benchmark_100.py` evaluates **100 diverse packaged products** with real neural ONNX OCR (`RapidOCREngine` PP-OCRv4), calibrated barrel distortion, perspective tilt, cylindrical curvature, glare, and blur, no external third-party smartphone retail photography (`IndiaPack-Real`) has yet been annotated in `backend/storage/uploads/_benchmarks/annotations/`. Consequently, `ablation_runner.py` keeps `REAL_WORLD` (`sampleCount: 0`, `NO_REAL_WORLD_ANNOTATIONS_YET`) strictly separated.
+2. **`RapidOCREngine` (macOS ONNX) vs. `PaddleOCREngine` (Linux/Docker):**
+   - Local macOS Python `3.9.6` executes genuine neural PP-OCRv4 inference via `RapidOCREngine` (`rapidocr-onnxruntime==1.4.4`, used for detectability calibration and the 100-product benchmark). The synthetic ablation runner (`SYNTHETIC`) still retains `SYNTHETIC_OPTICAL_MODEL` when `paddleocr` is absent, while `PaddleOCREngine` (`paddleocr==2.7.3`) remains intact for Linux/Docker deployments.
+3. **Camera Intrinsic Calibration Scope:**
+   - `camera_intrinsics.py` calibrates pinhole matrix $K$ and Brown-Conrady distortion `[k1, k2, p1, p2, k3]` from $\ge 3$ chessboard views (`CALIB_FIX_K3` guarded when $< 10$ views) and runs plumb-line boundary sag residual checks when uncalibrated. Single-frame uncalibrated wide-angle fisheye photos without supplied chessboard intrinsics rely on `plumbline_distortion_residual_px` flagging and geometric uncertainty expansion rather than parametric self-rectification.
+4. **Wide-View Resolution Floor & Defocus Substring Drop Trade-Off:**
+   - Because `negative-evidence.js` enforces `SUBMINIMUM_CHAR_FLOOR_MM = 0.80 mm` ($12.0 / s_c$), full-package captures at $4.5\text{ px/mm}$ trigger `belowThresholdRisk` (`2.67 mm > 0.80 mm`), conservatively withholding `MISSING_CONFIRMED` (`0.0000` false missing rate) until close-up zoom. Conversely, under heavy defocus blur (`sigma = 2.3`), neural OCR can truncate `incl. of all taxes` or `Net Qty` substrings (`falseNonComplianceRate = 0.10` across $n = 100$).
 5. **Conservative `UNCALIBRATED` Fallback on Irregular (`OTHER`) Packaging Without Fiducials:**
    - Without an ArUco fiducial marker, `PackageShape.OTHER` cannot be reliably calibrated in 2D monocular images (`local_calibrator.py` returns `UNCALIBRATED`), and `calculatePdpArea('OTHER')` returns `null` unless explicit `pdpAreaSqCm` or bounding envelope `height_cm`/`width_cm` are provided. Rule 7 safely routes these cases to `NEEDS_REVIEW`.
 6. **Heuristic Visual Prominence & Advisory-Only Dark-Pattern Boundaries:**
@@ -27,7 +25,7 @@ This document records verified technical, environmental, dataset, and regulatory
 9. **Prior-Art Claim Text Verification Scope:**
    - Public patent comparisons in `PRIOR_ART_COMPARISON.md` rely on publicly indexed bibliographic records and abstracts/summaries (`PATENT_NOTES.md`). Full verbatim claim texts for all 8 cited patents were not directly indexed and require manual examination on WIPO PATENTSCOPE, USPTO, or EPO before legal reliance.
 10. **Manual Review Rate Trade-Off:**
-    - Routing uncaptured, unreadable, below-threshold, conflicting, provisional (`RULE_6_11_USP`), and threshold-overlapping cases safely to `NEEDS_REVIEW` eliminates false non-compliance (`0.00%`) at the cost of higher `manualReviewRate` (**86.67%** on `SYNTHETIC`, **62.50%** on `SIMULATED` under `full_system`, where `RULE_6_11_USP` is provisional and several scenarios intentionally test conflicts/uncalibrated shapes/boundary fonts).
+    - Routing uncaptured, unreadable, below-threshold, conflicting, provisional (`RULE_6_11_USP`), and threshold-overlapping cases safely to `NEEDS_REVIEW` eliminates false missing declarations (`0.00%` across `SYNTHETIC`, `SIMULATED`, and `DIVERSE_100_PRODUCT_PACKAGING_BENCHMARK`) at the cost of higher `manualReviewRate` (**90.00%** on `n=100`, **86.67%** on `SYNTHETIC`, **62.50%** on `SIMULATED` under `full_system`, where `RULE_6_11_USP` is provisional and wide-view captures conservatively await close-up resolution verification).
 
 ---
 

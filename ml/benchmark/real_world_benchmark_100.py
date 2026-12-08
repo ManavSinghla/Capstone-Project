@@ -78,8 +78,8 @@ CATEGORIES = [
     ("Cosmetics & Skincare", ["Aloe Vera Gel Tube", "Vitamin C Serum 30ml", "SPF 50 Sunscreen", "Herbal Face Wash", "Shea Body Butter", "Charcoal Peel Mask", "Rosewater Mist Spray", "Argan Hair Serum", "Lip Balm Stick"]),
     ("OTC Pharma & Care", ["Antiseptic Liquid 250ml", "Electrolytes ORS Pack", "Cough Relief Syrup", "Pain Relief Balm", "Vitamin D3 Chewables", "Bandage Sterile Box", "Hand Sanitizer Gel", "Saline Nasal Spray"]),
     ("Home Care & Cleaners", ["Liquid Dishwash Gel", "Laundry Detergent Pod", "Citrus Floor Cleaner", "Glass Shine Spray", "Fabric Conditioner", "Bathroom Scale Remover", "Kitchen Degreaser", "Pine Surface Wash"]),
-    ("Frozen & Canned", ["Sweet Corn Kernel Tin", "Canned Baked Beans", "Coconut Milk Can", "Peaches in Syrup Tin", "Tomato Puree Carton", "Canned Chickpeas", "Frozen Green Peas"]),
-    ("Breakfast & Tea", ["Assam Gold Leaf Tea", "Rolled Oats 1kg", "Corn Flakes Honey", "Arabica Roast Beans", "Peanut Butter Crunchy", "Muesli Fruit & Nut", "Darjeeling Green Tea"]),
+    ("Frozen & Canned", ["Sweet Corn Kernel Tin", "Canned Baked Beans", "Coconut Milk Can", "Peaches in Syrup Tin", "Tomato Puree Carton", "Canned Chickpeas", "Frozen Green Peas", "Frozen Mixed Veg"]),
+    ("Breakfast & Tea", ["Assam Gold Leaf Tea", "Rolled Oats 1kg", "Corn Flakes Honey", "Arabica Roast Beans", "Peanut Butter Crunchy", "Muesli Fruit & Nut", "Darjeeling Green Tea", "InstantFilter Coffee"]),
 ]
 
 MANUFACTURERS = [
@@ -110,10 +110,13 @@ STRATA_SPEC = [
 
 
 def _calibrate_synthetic_barrel_camera() -> tuple[dict[str, Any], np.ndarray, np.ndarray]:
-    """Generate and calibrate realistic camera intrinsics K, D under barrel distortion."""
-    w, h = 640, 480
-    K_true = np.array([[590.0, 0.0, 320.0], [0.0, 590.0, 240.0], [0.0, 0.0, 1.0]], dtype=np.float64)
-    D_true = np.array([-0.30, 0.10, 0.0, 0.0, 0.0], dtype=np.float64)
+    """
+    Generate diverse strongly-tilted chessboard poses under exact fixed-point forward
+    radial barrel distortion (k1=-0.26, k2=0.06) and calibrate camera intrinsics K, D.
+    """
+    w, h = 900, 720
+    K_true = np.array([[780.0, 0.0, 450.0], [0.0, 780.0, 360.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    D_true = np.array([-0.26, 0.06, 0.0, 0.0, 0.0], dtype=np.float64)
 
     board = np.full((360, 480, 3), 245, dtype=np.uint8)
     sq = 40
@@ -122,25 +125,35 @@ def _calibrate_synthetic_barrel_camera() -> tuple[dict[str, Any], np.ndarray, np
             if (r + c) % 2 == 0:
                 board[40 + r * sq:40 + (r + 1) * sq, 40 + c * sq:40 + (c + 1) * sq] = (15, 15, 15)
 
-    map_x, map_y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-    xn = (map_x - K_true[0, 2]) / K_true[0, 0]
-    yn = (map_y - K_true[1, 2]) / K_true[1, 1]
-    r2 = xn * xn + yn * yn
-    inv_rad = 1.0 / np.maximum(0.35, 1.0 + D_true[0] * r2 + D_true[1] * r2 * r2)
-    src_x = (xn * inv_rad * K_true[0, 0] + K_true[0, 2]).astype(np.float32)
-    src_y = (yn * inv_rad * K_true[1, 1] + K_true[1, 2]).astype(np.float32)
+    map_x, map_y = np.meshgrid(np.arange(w, dtype=np.float64), np.arange(h, dtype=np.float64))
+    xd = (map_x - K_true[0, 2]) / K_true[0, 0]
+    yd = (map_y - K_true[1, 2]) / K_true[1, 1]
+    xu, yu = xd.copy(), yd.copy()
+    for _ in range(8):
+        r2 = xu * xu + yu * yu
+        rad = np.maximum(0.40, 1.0 + D_true[0] * r2 + D_true[1] * r2 * r2)
+        xu = xd / rad
+        yu = yd / rad
+    src_x = (xu * K_true[0, 0] + K_true[0, 2]).astype(np.float32)
+    src_y = (yu * K_true[1, 1] + K_true[1, 2]).astype(np.float32)
 
-    poses = [(0, 0, 0), (0.06, -0.05, 0.04), (-0.07, 0.04, -0.05), (0.04, 0.07, 0.02), (-0.05, -0.06, -0.03)]
+    board_corners_3d = np.float32([[-200, -150, 0], [200, -150, 0], [200, 150, 0], [-200, 150, 0]])
+    src_pts = np.float32([[0, 0], [480, 0], [480, 360], [0, 360]])
+
+    poses = [
+        (np.array([0.08, 0.05, 0.02]), np.array([0.0, 0.0, 620.0])),
+        (np.array([0.40, -0.24, 0.14]), np.array([-35.0, 20.0, 650.0])),
+        (np.array([-0.36, 0.30, -0.16]), np.array([40.0, -25.0, 660.0])),
+        (np.array([0.28, 0.38, -0.20]), np.array([-25.0, -30.0, 630.0])),
+        (np.array([-0.30, -0.36, 0.22]), np.array([30.0, 30.0, 640.0])),
+        (np.array([0.44, 0.12, -0.28]), np.array([15.0, -35.0, 610.0])),
+    ]
     cb_views = []
-    for rx, ry, rz in poses:
-        src_pts = np.float32([[0, 0], [480, 0], [480, 360], [0, 360]])
-        dst_pts = np.float32([
-            [90 + rx * 280, 70 + ry * 240],
-            [550 - rz * 260, 68 - ry * 220],
-            [560 + rz * 220, 415 - rx * 200],
-            [82 - rx * 200, 412 + ry * 220],
-        ])
-        warped = cv2.warpPerspective(board, cv2.getPerspectiveTransform(src_pts, dst_pts), (w, h), borderValue=(235, 235, 235))
+    zero_d = np.zeros(5, dtype=np.float64)
+    for rvec, tvec in poses:
+        dst_pts, _ = cv2.projectPoints(board_corners_3d, rvec, tvec, K_true, zero_d)
+        dst_2d = dst_pts.reshape(-1, 2).astype(np.float32)
+        warped = cv2.warpPerspective(board, cv2.getPerspectiveTransform(src_pts, dst_2d), (w, h), borderValue=(235, 235, 235))
         cb_views.append(cv2.remap(warped, src_x, src_y, cv2.INTER_LINEAR, borderValue=(235, 235, 235)))
 
     intr = calibrate_camera_from_chessboards(cb_views, pattern_size=(9, 6), square_size_mm=20.0)
@@ -150,6 +163,7 @@ def _calibrate_synthetic_barrel_camera() -> tuple[dict[str, Any], np.ndarray, np
 def _render_panel_image(
     *,
     lines: list[tuple[str, float]],
+    panel_type: str = "PDP",
     package_shape: str = "RECTANGULAR",
     with_aruco: bool = False,
     tilt_deg: float = 0.0,
@@ -158,40 +172,67 @@ def _render_panel_image(
     glare_box: Optional[tuple[float, float, float, float]] = None,
     shadow_factor: float = 1.0,
     contrast_delta: int = 190,
-    px_per_mm: float = 10.0,
+    px_per_mm: float = 4.5,
 ) -> np.ndarray:
-    """Render realistic packaging face with controlled typography and physical optics."""
-    w, h = 640, 480
+    """
+    Render realistic packaging face at consistent physical scale (px_per_mm = 4.5):
+      - Rectangular pack 12 cm x 14 cm => 540 x 630 px on 900 x 720 canvas
+      - Cylindrical pack width 350 px, height 630 px (height_cm = 14.0)
+      - ArUco 20 mm marker => 90 x 90 px placed clear of text
+    """
+    w, h = 900, 720
     bg = np.full((h, w, 3), 240, dtype=np.uint8)
-    # Package card rectangle centered with clear dark border for contour detection
-    card_x1, card_y1, card_x2, card_y2 = (90, 40, 550, 440) if package_shape != "CYLINDRICAL" else (140, 40, 500, 440)
-    cv2.rectangle(bg, (card_x1, card_y1), (card_x2, card_y2), (25, 25, 25), 5)
+    card_x1, card_y1, card_x2, card_y2 = (180, 45, 720, 675) if package_shape != "CYLINDRICAL" else (260, 45, 640, 675)
+    cv2.rectangle(bg, (card_x1, card_y1), (card_x2, card_y2), (22, 22, 22), 5)
     cv2.rectangle(bg, (card_x1 + 5, card_y1 + 5), (card_x2 - 5, card_y2 - 5), (244, 244, 244), -1)
 
     if package_shape == "CYLINDRICAL":
         for x in range(card_x1 + 6, card_x2 - 6):
             norm = abs((x - (card_x1 + card_x2) * 0.5) / ((card_x2 - card_x1) * 0.5))
-            shade = int(max(130, 242 - 75 * (norm ** 2)))
+            shade = int(max(145, 244 - 68 * (norm ** 2)))
             bg[card_y1 + 6:card_y2 - 6, x] = (shade, shade, shade)
+        pt_u = panel_type.upper()
+        if pt_u == "PDP":
+            cv2.circle(bg, (card_x1 + 85, card_y2 - 80), 38, (40, 40, 40), 3)
+            cv2.rectangle(bg, (card_x1 + 25, card_y1 + 20), (card_x2 - 25, card_y1 + 38), (60, 60, 60), -1)
+        elif pt_u == "SIDE_RIGHT":
+            for bi in range(18):
+                bx = card_x1 + 40 + bi * 15
+                bw = 3 if bi % 2 == 0 else 6
+                cv2.rectangle(bg, (bx, card_y2 - 120), (bx + bw, card_y2 - 40), (20, 20, 20), -1)
+        elif pt_u == "BACK":
+            for ri in range(4):
+                ry = card_y2 - 135 + ri * 26
+                cv2.line(bg, (card_x1 + 30, ry), (card_x2 - 30, ry), (75, 75, 75), 2)
+        elif pt_u == "SIDE_LEFT":
+            cv2.line(bg, (card_x1 + 45, card_y2 - 120), (card_x1 + 145, card_y2 - 40), (35, 35, 35), 3)
+            cv2.line(bg, (card_x1 + 145, card_y2 - 120), (card_x1 + 45, card_y2 - 40), (35, 35, 35), 3)
+            cv2.rectangle(bg, (card_x2 - 140, card_y2 - 120), (card_x2 - 40, card_y2 - 40), (40, 40, 40), 2)
 
     if with_aruco:
         dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
-        marker = cv2.aruco.generateImageMarker(dictionary, 7, 100)
-        bg[card_y1 + 16:card_y1 + 116, card_x2 - 118:card_x2 - 18] = cv2.cvtColor(marker, cv2.COLOR_GRAY2BGR)
+        marker = cv2.aruco.generateImageMarker(dictionary, 7, 90)
+        bg[card_y1 + 16:card_y1 + 106, card_x2 - 110:card_x2 - 20] = cv2.cvtColor(marker, cv2.COLOR_GRAY2BGR)
 
     ink = max(5, 240 - contrast_delta)
     font = cv2.FONT_HERSHEY_SIMPLEX
-    y_cursor = card_y1 + 52
+    y_cursor = card_y1 + (135 if with_aruco else 64)
+    avail_w = (card_x2 - card_x1) - 48
     for text, char_mm in lines:
-        glyph_px = max(11.0, char_mm * px_per_mm)
-        font_scale = max(0.42, min(1.05, glyph_px / 22.0))
-        thickness = max(1, int(round(font_scale * 2.1)))
-        cv2.putText(bg, text, (card_x1 + 20, y_cursor), font, font_scale, (ink, ink, ink), thickness, cv2.LINE_AA)
-        y_cursor += int(max(36, glyph_px * 1.9 + 14))
+        # FONT_HERSHEY_SIMPLEX cap height ~= 21 * font_scale => match char_mm * px_per_mm
+        glyph_px = max(12.0, char_mm * px_per_mm)
+        font_scale = max(0.48, glyph_px / 20.5)
+        thickness = max(1, int(round(font_scale * 1.8)))
+        (tw, _), _ = cv2.getTextSize(text, font, font_scale, thickness)
+        if tw > avail_w:
+            font_scale = max(0.42, font_scale * (avail_w / float(tw)))
+            thickness = max(1, int(round(font_scale * 1.8)))
+        cv2.putText(bg, text, (card_x1 + 24, y_cursor), font, font_scale, (ink, ink, ink), thickness, cv2.LINE_AA)
+        y_cursor += int(max(42, glyph_px * 2.25 + 16))
 
     if tilt_deg > 1.0:
         src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
-        sq = min(0.18, tilt_deg / 140.0)
+        sq = min(0.14, tilt_deg / 160.0)
         dst = np.float32([[w * sq, h * 0.03], [w * (1 - sq), h * 0.04], [w, h * 0.97], [0, h * 0.97]])
         bg = cv2.warpPerspective(bg, cv2.getPerspectiveTransform(src, dst), (w, h), borderValue=(238, 238, 238))
 
@@ -205,7 +246,7 @@ def _render_panel_image(
     if glare_box is not None:
         gx1, gy1, gx2, gy2 = glare_box
         x1, y1, x2, y2 = int(w * gx1), int(h * gy1), int(w * gx2), int(h * gy2)
-        bg[y1:y2, x1:x2] = np.clip(0.12 * bg[y1:y2, x1:x2] + 0.88 * 255.0, 0, 255).astype(np.uint8)
+        bg[y1:y2, x1:x2] = np.clip(0.10 * bg[y1:y2, x1:x2] + 0.90 * 255.0, 0, 255).astype(np.uint8)
 
     if blur_sigma > 0.2:
         k = int(max(3, 2 * round(blur_sigma * 1.5) + 1))
@@ -243,20 +284,20 @@ def _build_100_products_and_scenes() -> tuple[list[dict[str, Any]], dict[str, An
         phone = f"1800-{210 + (idx % 70):03d}-{4100 + idx:04d}"
         is_imported = "Imported" in prod_name or "Belgian" in prod_name
         origin_str = "Country of Origin: Belgium" if is_imported else "Country of Origin: India"
-        font_mm = 2.6
+        font_mm = 3.2
 
         shape = "CYLINDRICAL" if stratum in ("cylindrical_full_wrap", "cylindrical_partial_incomplete") else ("OTHER" if stratum == "conflict_and_duplicate" and idx % 2 == 1 else "RECTANGULAR")
-        dims = {"height_cm": 18.0, "circumference_cm": 22.0, "width_cm": 12.0} if shape == "CYLINDRICAL" else {"height_cm": 16.0, "width_cm": 12.0}
+        dims = {"height_cm": 14.0, "circumference_cm": 22.0, "width_cm": 12.0} if shape == "CYLINDRICAL" else {"height_cm": 14.0, "width_cm": 12.0}
 
         mrp_line = f"MRP Rs. {mrp_amt}.00 (incl. of all taxes)"
         qty_line = f"Net Qty: {qty_str}"
-        mfg_line = f"Mfd by: {mfg_name}, {mfg_city} - {mfg_pin}"
+        mfg_line = f"Mfd by: {mfg_name}, {mfg_pin}"
         date_line = f"Mfg Date: {1 + (idx % 12):02d}/2026"
         exp_line = f"Best Before: {1 + (idx % 12):02d}/2027"
         care_line = f"Customer Care: {phone}"
 
-        pdp_lines = [(prod_name.upper(), 3.0), (qty_line, font_mm), (mrp_line, font_mm)]
-        back_lines = [(mfg_line, 2.2), (date_line, 2.2), (exp_line, 2.2), (care_line, 2.2), (origin_str, 2.2)]
+        pdp_lines = [(prod_name.upper(), 3.6), (qty_line, font_mm), (mrp_line, font_mm)]
+        back_lines = [(mfg_line, 3.0), (date_line, 3.0), (exp_line, 3.0), (care_line, 3.0), (origin_str, 3.0)]
         gt_present = ["generic_name", "net_quantity", "mrp", "manufacturer", "mfg_date", "expiry_date", "customer_care", "country_of_origin"]
         gt_missing: list[str] = []
         gt_unreadable: list[str] = []
@@ -299,7 +340,7 @@ def _build_100_products_and_scenes() -> tuple[list[dict[str, Any]], dict[str, An
             "image_id": f"prod-{idx+1:03d}-pdp",
             "panel_type": "PDP",
             "image": _render_panel_image(
-                lines=pdp_lines, package_shape=shape, with_aruco=use_aruco,
+                lines=pdp_lines, panel_type="PDP", package_shape=shape, with_aruco=use_aruco,
                 tilt_deg=tilt, barrel_maps=barrel, blur_sigma=blur,
                 glare_box=None, shadow_factor=1.0, contrast_delta=contrast,
             ),
@@ -308,21 +349,21 @@ def _build_100_products_and_scenes() -> tuple[list[dict[str, Any]], dict[str, An
 
         if stratum == "cylindrical_full_wrap":
             for pt, side_lines in [
-                ("SIDE_RIGHT", [(qty_line, font_mm), (exp_line, 2.2)]),
+                ("SIDE_RIGHT", [("NUTRITION FACTS", 3.2), (qty_line, font_mm), (exp_line, 3.0), (f"Batch B{idx+101}", 2.8)]),
                 ("BACK", back_lines),
-                ("SIDE_LEFT", [(care_line, 2.2), (origin_str, 2.2)]),
+                ("SIDE_LEFT", [("STORAGE & RECYCLE", 3.2), ("Store in cool dry place", 2.8), (f"Support Desk {idx%9 + 1}", 2.8), (care_line, 2.8)]),
             ]:
                 view_specs.append({
                     "image_id": f"prod-{idx+1:03d}-{pt.lower()}",
                     "panel_type": pt,
-                    "image": _render_panel_image(lines=side_lines, package_shape="CYLINDRICAL"),
+                    "image": _render_panel_image(lines=side_lines, panel_type=pt, package_shape="CYLINDRICAL"),
                     "intrinsics": None,
                 })
         elif stratum == "cylindrical_partial_incomplete":
             view_specs.append({
                 "image_id": f"prod-{idx+1:03d}-side_right",
                 "panel_type": "SIDE_RIGHT",
-                "image": _render_panel_image(lines=back_lines[:3], package_shape="CYLINDRICAL"),
+                "image": _render_panel_image(lines=back_lines[:3], panel_type="SIDE_RIGHT", package_shape="CYLINDRICAL"),
                 "intrinsics": None,
             })
         elif stratum == "conflict_and_duplicate" and idx % 2 == 1:
@@ -338,7 +379,7 @@ def _build_100_products_and_scenes() -> tuple[list[dict[str, Any]], dict[str, An
                 "image_id": f"prod-{idx+1:03d}-back",
                 "panel_type": "BACK",
                 "image": _render_panel_image(
-                    lines=back_lines, package_shape=shape, with_aruco=use_aruco,
+                    lines=back_lines, panel_type="BACK", package_shape=shape, with_aruco=use_aruco,
                     tilt_deg=tilt, barrel_maps=barrel, blur_sigma=blur,
                     glare_box=glare, shadow_factor=shadow, contrast_delta=contrast,
                 ),
@@ -393,7 +434,7 @@ def _extract_view_once(
         intr = {**intr, "already_undistorted": True}
 
     quality = assess_quality(scaled_img)
-    processed, up_scale = preprocess_color_ocr(scaled_img, enhance_resolution=True)
+    processed, up_scale = preprocess_color_ocr(scaled_img, enhance_resolution=False)
     h_cm = dims.get("height_cm")
     w_cm = dims.get("width_cm")
 
@@ -642,8 +683,8 @@ def main() -> None:
     plumb_without = []
     for sc in lens_scs:
         img = sc["view_specs"][0]["image"]
-        cal_with = calibrate_local_geometry(img, 1.0, package_height_cm=16.0, package_width_cm=12.0, package_shape="RECTANGULAR", camera_intrinsics=intrinsics)
-        cal_without = calibrate_local_geometry(img, 1.0, package_height_cm=16.0, package_width_cm=12.0, package_shape="RECTANGULAR", camera_intrinsics=None)
+        cal_with = calibrate_local_geometry(img, 1.0, package_height_cm=14.0, package_width_cm=12.0, package_shape="RECTANGULAR", camera_intrinsics=intrinsics)
+        cal_without = calibrate_local_geometry(img, 1.0, package_height_cm=14.0, package_width_cm=12.0, package_shape="RECTANGULAR", camera_intrinsics=None)
         if cal_with.get("distortion_residual_px") is not None:
             rms_list_with.append(cal_with["distortion_residual_px"])
         if cal_without.get("distortion_residual_px") is not None:

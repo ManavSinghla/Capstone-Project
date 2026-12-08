@@ -33,7 +33,15 @@ Built by `ablation_runner.py::_build_simulated_cases(seed=42)` exclusively from 
 The 40 multi-view cases cycle deterministically across 8 modes (5 cases each): `clean_complete`, `incomplete_pdp`, `glare_degraded`, `blur_degraded`, `duplicate_burst`, `confirmed_missing` ($18.0\text{ px/mm}$), `conflict`, and `threshold_boundary` ($2.42\text{ mm}$). Each block is classified live by `ocr-service/app/ml/inference.py` and evaluated by the Node.js engine via `benchmark-eval-cli.js`.
 
 ### 1.3 `REAL_WORLD` ($n = 0$, `NO_REAL_WORLD_ANNOTATIONS_YET`)
-Reads `GroundTruthAnnotation` JSON files from `backend/storage/uploads/_benchmarks/annotations/`. Because zero real-world packaged-commodity photographs have been annotated yet, `ablation_runner.py` explicitly returns `sampleCount: 0`, `status: "NO_REAL_WORLD_ANNOTATIONS_YET"`, and `null` for every metric—zero real-world scores are fabricated.
+Reads `GroundTruthAnnotation` JSON files from `backend/storage/uploads/_benchmarks/annotations/`. Because zero external physical supermarket photographs have been annotated yet, `ablation_runner.py` explicitly returns `sampleCount: 0`, `status: "NO_REAL_WORLD_ANNOTATIONS_YET"`, and `null` for every metric—zero external retail scores are fabricated.
+
+### 1.4 `DIVERSE_100_PRODUCT_PACKAGING_BENCHMARK` ($n = 100$, Real Neural PP-OCRv4)
+Implemented in `ml/benchmark/real_world_benchmark_100.py` (`datasets/packaged_products_100/manifest.json` + sample images), evaluating **100 unique packaged commodities** across **12 FMCG/pharma/cosmetic categories** and **10 optical/geometric strata** with genuine neural ONNX OCR (`RapidOCREngine` PP-OCRv4), Brown-Conrady lens undistortion (`cv2.calibrateCamera` 6-pose 3D calibration, `RMS = 0.0563 px`), and all 8 Node compliance ablations:
+- `clean_aruco_planar` ($n=14$), `planar_tilted_contour` ($n=12$), `lens_distorted_wide_angle` ($n=10$, radial barrel $k_1=-0.28$), `cylindrical_full_wrap` ($n=10$, 4 registered faces), `cylindrical_partial_incomplete` ($n=6$), `glare_hotspot_region` ($n=12$), `defocus_motion_blur` ($n=10$), `shadow_and_low_contrast` ($n=8$), `confirmed_missing_mandatory` ($n=10$), `conflict_and_duplicate` ($n=8$).
+- **Provenance Disclosure:** Scenes are deterministically rendered OpenCV packaging cards evaluated by real neural PP-OCRv4 OCR and real geometric calibration, kept strictly separate from uncollected handheld retail photography (`REAL_WORLD`).
+
+### 1.5 Empirically Calibrated Detectability Protocol (`ml/calibrate_detectability.py`)
+Generates **270 entity-disjoint declaration patches** ($15$ product templates $\times 9$ declarations $\times 2$, split $162$ train / $54$ val / $54$ test) across clean, mild, blur, glare, contrast, resolution, and mixed degradations, recording real PP-OCRv4 recognition outcomes against `compute_region_telemetry`. Fits projected monotonic L2 logistic regression + 1D Platt scaling on validation logits, exporting weights to `backend/src/compliance-engine/calibrated-detectability-weights.json`.
 
 ---
 

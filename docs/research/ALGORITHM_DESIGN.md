@@ -11,13 +11,15 @@ RegionCell (4x4 per panel):
   { row, col, uMin, vMin, uMax, vMax, coverageScore, blurScore, glareRatio,
     shadowRatio, contrastScore, perspectiveAngleDeg, curvaturePenalty,
     localPxPerMm, isCalibrated, fineTextEdgeDensity, isRectified,
-    matchedBlockCount, hasDecodedHighConfBlock, detectability, bucket, reasons[] }
+    matchedBlockCount, hasDecodedHighConfBlock, factors?, detectability, bucket, reasons[] }
 
 LocalCalibrationSummary:
   { method: ARUCO_MARKER | PLANAR_HOMOGRAPHY | CYLINDRICAL_RECTIFICATION | PACKAGE_CONTOUR | UNCALIBRATED,
     is_calibrated: bool, is_valid: bool, global_px_per_mm: float?,
     local_px_per_mm_grid: float[4][4]?, homography_matrix: float[3][3]?,
     cylindrical_params: dict?, distortion_residual_px: float?,
+    intrinsics_calibrated: bool, intrinsics_rms_px: float?,
+    distortion_coefficients: float[5]?, plumbline_distortion_residual_px: float?,
     aruco_marker_ids: int[], uncertainty_std_ratio: float?, fallback_reason: str? }
 
 EvidenceCorrelationGroup:
@@ -32,9 +34,10 @@ MeasurementInterval:
 
 NegativeEvidenceEntry:
   { fieldType, ruleCode, state: NegativeEvidenceState, ruleStatus: RuleStatus,
-    coverageCompleteness, validatedDetectability, expectedMinCharMm,
-    minResolvableCharMm, belowThresholdRisk: bool, riskReasons[], applicablePanels[],
-    requiresManualReview: bool, explanation, provenanceChain[] }
+    coverageCompleteness, validatedDetectability, worstCellDetectability,
+    bottomQuartileDetectability, lowQualityCellFraction, azimuthCoverage?,
+    expectedMinCharMm, minResolvableCharMm, belowThresholdRisk: bool,
+    riskReasons[], applicablePanels[], requiresManualReview: bool, explanation, provenanceChain[] }
 
 CaptureRecommendation:
   { stepIndex, actionType, targetPanel, targetRegion?, targetFields[],
@@ -65,9 +68,11 @@ ALGORITHM ProcessViewSteps1to6(raw_bytes, panel_type, pkg_shape, dims_cm, ref_ma
   shadow_mask <- (L < 38)
   dhash <- compute_dhash(scaled_img, hash_size=8)        // 64-bit 16-hex-char gradient hash
 
-  // Step 3 & Step 5: Local Geometric Calibration & Surface Rectification (local_calibrator.py)
-  local_cal <- calibrate_local_geometry(scaled_img, sf, dims_cm.h, dims_cm.w, pkg_shape, ref_marker_mm)
+  // Step 3 & Step 5: Camera Intrinsics Undistortion & Local Geometric Calibration
+  If camera_intrinsics JSON supplied: undistort_image_with_intrinsics(scaled_img, K, D, alpha=0.75)
+  local_cal <- calibrate_local_geometry(scaled_img, sf, dims_cm.h, dims_cm.w, pkg_shape, ref_marker_mm, intrinsics)
   // Hierarchy: ArUco homography -> (if OTHER: UNCALIBRATED) -> (if CYLINDRICAL: cylindrical) -> planar quad/contour -> UNCALIBRATED
+  // Attaches intrinsics_calibrated, intrinsics_rms_px, and plumbline_distortion_residual_px
   rectified_img, rect_applied <- rectify_surface_if_applicable(scaled_img, local_cal, sf)
 
   // Step 6: Color-Preserving Preprocessing, OCR & Semantic Classification (ocr_router.py + ml/inference.py)
@@ -97,16 +102,14 @@ ALGORITHM ProcessViewSteps1to6(raw_bytes, panel_type, pkg_shape, dims_cm, ref_ma
 
 ```text
 ALGORITHM RegisterAndFuseViews(panelPayloads[1..M], registrationSummary):
-  // Step 4: Pairwise Registration (view_registration.py::register_package_views)
+  // Step 4: Pairwise Registration & Cylindrical Coverage (view_registration.py, coverage_estimator.py)
   For i = 1..M, j = i+1..M:
     Match ORB descriptors via BFMatcher(NORM_HAMMING, crossCheck=True), filter dist <= 52
     If |good| >= 6: H_ij, mask <- cv2.findHomography(pts_i, pts_j, RANSAC, 0.08)
-    geom_overlap <- min(1, sum(mask) / max(8, min(|des_i|, |des_j|)))
-    text_sim <- |tokens_i & tokens_j| / |tokens_i | tokens_j|
-    phash_dist <- popcount(dhash_i XOR dhash_j)
-    bbox_iou <- mean_{b in blocks_i} max_{b' in blocks_j} IoU(b, b')
-    vp_sim <- weighted_sum(geom_overlap, text_sim, bbox_iou, phash_sim)
+    sane_h <- (0.15 <= |det2x2(H_ij)| <= 6.5) && (|H_ij[2,0]|, |H_ij[2,1]| < 1.2)
+    contradictory <- (both non-empty OCR text) && (text_sim < 0.25)
     Classify pair as SAME_SURFACE_DUPLICATE | OVERLAPPING_ADJACENT | DISTINCT_SURFACE
+  If CYLINDRICAL: estimate_cylindrical_azimuth_coverage via homography du shifts + calibrated spans (require >= 0.85)
 
   // Connected-component clustering via Union-Find with path halving
   Union(i, j) for explicit groups, SAME_SURFACE_DUPLICATE, or (overlap >= 0.50 & vp_sim >= 0.60)
@@ -135,8 +138,9 @@ ALGORITHM RegisterAndFuseViews(panelPayloads[1..M], registrationSummary):
 ```text
 ALGORITHM ComputeAllDetectabilityMaps(views[1..M], pdpAreaSqCm, packageShape, viewCorrelationMap):
   For each field d in STATUTORY_FIELDS (9 fields):
+    profile <- DECLARATION_OPTICAL_PROFILES[d] // Distinct targetScaleFactor, minFloorMm, exponents
     h_stat <- requiredMinFontHeightMm(pdpAreaSqCm) if pdpAreaSqCm > 0 else 2.5
-    h_eff <- max(1.0, 0.70 * h_stat)
+    h_eff <- max(profile.minFloorMm, profile.targetScaleFactor * h_stat)
     For each panel p in relevantPanels(d, views):
       panelViews <- views where view.panelType == p
       For each cell c = (r, col) in 0..3 x 0..3:
@@ -148,8 +152,9 @@ ALGORITHM ComputeAllDetectabilityMaps(views[1..M], pdpAreaSqCm, packageShape, vi
             If cell_v.isCalibrated: f_res <- clamp((h_eff * cell_v.localPxPerMm) / 12.0, 0, 1)
             Else if cell_v.hasDecodedHighConfBlock: f_res <- clamp(obsPx / 12.0, 0.55, 1.0)
             Else: f_res <- 0.55
-            Compute f_blur, f_glare, f_shadow, f_contrast, f_geom
-            D_cv <- clamp(cov * f_res * f_blur * f_glare * f_shadow * f_contrast * f_geom, 0, 1)
+            Compute declaration-weighted f_blur, f_glare, f_shadow, f_contrast, f_geom
+            rawProduct <- cov * f_res * f_blur * f_glare * f_shadow * f_contrast * f_geom
+            D_cv <- cov * sigmoid(w . [raw/cov, minFactor, geoMean, f_1..f_6] + b) (capped <= 0.55 if uncalibrated & unread)
             g <- viewCorrelationMap[v.imageId]
             groupMaxD[g] <- max(groupMaxD[g] ?? 0, D_cv)
             maxCov <- max(maxCov, cov)
@@ -195,9 +200,9 @@ ALGORITHM ComputeFieldMeasurementInterval(fieldType, observations, requiredMinMm
 ```text
 ALGORITHM EvaluateNegativeEvidenceAndCompliance(declarations, detectabilitySummary, views, ...):
   For each field d in STATUTORY_FIELDS:
-    Resolve applicable panels P_app(d) (enforcing >=3 views & >=0.85 azimuth for CYLINDRICAL back fields)
+    Resolve applicable panels P_app(d) (enforcing >=3 views & measured >=0.85 azimuth for CYLINDRICAL)
     C_app <- mean_{p in P_app(d)} coverage(p) (capped by shapeCoveragePenalty if views/azimuth insufficient)
-    D_val <- min(top50%Mean(allCells), min_{p in P_app(d)} top50%Mean(cells_p))
+    D_val <- min(weakRegionScore(allCells), min_{p in P_app(d)} weakRegionScore(cells_p)) // bottom-25% + worst-cell + low-Q penalty
     minResMm <- min_{c with cov > 0, pxPerMm > 0} (12.0 / pxPerMm)
     belowThresholdRisk <- (!finite(minResMm) || minResMm > 0.80) || exists cell(fineEdge >= 0.035 && matched == 0)
     Assign state in { NOT_APPLICABLE, CONFLICTING_EVIDENCE, PRESENT_VERIFIED, PRESENT_UNCERTAIN,
@@ -220,6 +225,7 @@ ALGORITHM EvaluateAdaptiveCaptureAndTermination(...):
     - CAPTURE_PANEL for uncaptured applicable panels
     - RECAPTURE_REGION targeting lowest-detectability 4x4 cell for UNREADABLE/PRESENT_UNCERTAIN
     - CLOSEUP_CALIBRATION when belowThresholdRisk or Rule 7 unresolved
+  Compute dynamic dD, dSigma, dPErr, Effort via computeDynamicActionBenefits(opticalPrior, historyDecay, intervalWidth, seShrink, boundaryDist)
   Score each action a by U(a) = ((0.35*dD + 0.25*dSigma + 0.25*dPErr + 0.15*rUnres) / max(0.25, Effort)) * I_indep
   Attach METRIC_CALIBRATED pose hints only if localCalibration.isValid; else QUALITATIVE guidance
   Sort candidates descending by U(a); topUtility <- candidates[0]?.utilityScore ?? 0

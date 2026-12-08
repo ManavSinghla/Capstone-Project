@@ -270,56 +270,53 @@ def _render_patch_and_eval(
     degradations, measure real ocr-service region telemetry, and evaluate real
     PP-OCRv4 (RapidOCREngine) readability y in {0, 1}.
     """
-    # Statutory packaging small-print regime (0.60 - 2.10 mm) where Legal Metrology OCR sensitivity actually operates
+    # Realistic optical sweeps aligned with quality_checker telemetry (L>240 glare, blur, contrast)
     px_per_mm = rng.uniform(7.5, 16.5)
     regime = rng.choice([
-        "clean", "clean",
-        "blur_only", "glare_only", "contrast_only", "shadow_only", "res_only", "geom_only",
-        "mixed_mild", "mixed_severe",
+        "clean", "clean", "clean",
+        "mild", "mild",
+        "blur_bad", "glare_bad", "contrast_bad", "res_bad",
+        "mixed_severe",
     ])
 
-    char_height_mm = rng.uniform(1.2, 2.2)
-    contrast_delta = rng.uniform(125, 205)
+    char_height_mm = rng.uniform(1.5, 3.0)
+    contrast_delta = rng.uniform(135, 215)
     blur_sigma = 0.0
     shadow_factor = 1.0
     glare_frac = 0.0
+    glare_alpha = 0.92
     perspective_skew = 0.0
     curvature_score = 0.0
 
-    if regime == "blur_only":
-        char_height_mm = rng.uniform(0.95, 1.65)
-        blur_sigma = rng.uniform(1.6, 3.1)
-    elif regime == "glare_only":
-        char_height_mm = rng.uniform(0.95, 1.65)
-        glare_frac = rng.uniform(0.45, 0.92)
-    elif regime == "contrast_only":
-        char_height_mm = rng.uniform(0.95, 1.65)
-        contrast_delta = rng.uniform(12, 42)
-    elif regime == "shadow_only":
-        char_height_mm = rng.uniform(0.95, 1.65)
-        shadow_factor = rng.uniform(0.20, 0.45)
-    elif regime == "res_only":
-        char_height_mm = rng.uniform(0.42, 0.95)
-    elif regime == "geom_only":
-        char_height_mm = rng.uniform(0.95, 1.65)
-        perspective_skew = rng.uniform(28.0, 52.0)
-        curvature_score = rng.uniform(0.55, 0.92)
-    elif regime == "mixed_mild":
-        char_height_mm = rng.uniform(1.0, 1.75)
-        contrast_delta = rng.uniform(55, 125)
-        blur_sigma = rng.uniform(0.7, 1.45)
+    if regime == "mild":
+        char_height_mm = rng.uniform(1.1, 2.0)
+        contrast_delta = rng.uniform(65, 140)
+        blur_sigma = rng.uniform(0.5, 1.3)
         shadow_factor = rng.uniform(0.55, 0.88)
-        glare_frac = rng.choice([0.0, 0.22])
-        perspective_skew = rng.uniform(8.0, 22.0)
-        curvature_score = rng.uniform(0.15, 0.45)
+        perspective_skew = rng.uniform(6.0, 18.0)
+        curvature_score = rng.uniform(0.1, 0.35)
+    elif regime == "blur_bad":
+        char_height_mm = rng.uniform(0.85, 1.55)
+        blur_sigma = rng.uniform(2.0, 3.4)
+        contrast_delta = rng.uniform(75, 145)
+    elif regime == "glare_bad":
+        char_height_mm = rng.uniform(0.95, 1.65)
+        glare_frac = rng.uniform(0.55, 0.95)
+        glare_alpha = rng.uniform(0.90, 0.99)
+    elif regime == "contrast_bad":
+        char_height_mm = rng.uniform(0.85, 1.55)
+        contrast_delta = rng.uniform(10, 34)
+    elif regime == "res_bad":
+        char_height_mm = rng.uniform(0.38, 0.85)
     elif regime == "mixed_severe":
-        char_height_mm = rng.uniform(0.55, 1.15)
-        contrast_delta = rng.uniform(16, 48)
-        blur_sigma = rng.uniform(1.9, 3.2)
-        shadow_factor = rng.uniform(0.25, 0.55)
-        glare_frac = rng.uniform(0.40, 0.85)
-        perspective_skew = rng.uniform(22.0, 42.0)
-        curvature_score = rng.uniform(0.45, 0.82)
+        char_height_mm = rng.uniform(0.65, 1.25)
+        contrast_delta = rng.uniform(22, 65)
+        blur_sigma = rng.uniform(1.8, 3.1)
+        shadow_factor = rng.uniform(0.25, 0.50)
+        glare_frac = rng.uniform(0.40, 0.80)
+        glare_alpha = rng.uniform(0.88, 0.98)
+        perspective_skew = rng.uniform(18.0, 38.0)
+        curvature_score = rng.uniform(0.40, 0.78)
 
     glyph_px = char_height_mm * px_per_mm
     bg_level = rng.randint(195, 248)
@@ -349,11 +346,11 @@ def _render_patch_and_eval(
 
     if glare_frac > 0.01:
         overlay = img.copy().astype(np.float32)
-        gx1 = int(w * rng.uniform(0.12, 0.30))
-        gx2 = min(w - 4, gx1 + int(w * glare_frac * 0.88))
-        gy1 = int(h * 0.12)
-        gy2 = int(h * 0.88)
-        alpha = rng.uniform(0.60, 0.94)
+        gx1 = int(w * rng.uniform(0.05, 0.18))
+        gx2 = min(w - 2, gx1 + int(w * glare_frac * 0.92))
+        gy1 = int(h * 0.10)
+        gy2 = int(h * 0.90)
+        alpha = glare_alpha
         overlay[gy1:gy2, gx1:gx2] = (
             (1.0 - alpha) * overlay[gy1:gy2, gx1:gx2] + alpha * 255.0
         )
@@ -375,10 +372,10 @@ def _render_patch_and_eval(
     cells = compute_region_telemetry(img, scale_factor=1.0)
     center_cells = [c for c in cells if c.get("row") in (1, 2)] or cells
     avg_cell = {
-        "blur_score": float(np.percentile([c["blur_score"] for c in center_cells], 75)) if center_cells else 120.0,
-        "glare_ratio": float(np.max([c["glare_ratio"] for c in center_cells])) if center_cells else 0.0,
+        "blur_score": float(np.mean([c["blur_score"] for c in center_cells])) if center_cells else 120.0,
+        "glare_ratio": float(np.mean([c["glare_ratio"] for c in center_cells])) if center_cells else 0.0,
         "shadow_ratio": float(np.mean([c["shadow_ratio"] for c in center_cells])) if center_cells else 0.0,
-        "contrast_score": float(np.percentile([c["contrast_score"] for c in center_cells], 75)) if center_cells else 50.0,
+        "contrast_score": float(np.mean([c["contrast_score"] for c in center_cells])) if center_cells else 50.0,
     }
 
     factors = _compute_optical_factors(
@@ -400,36 +397,36 @@ def _render_patch_and_eval(
 
 
 FEATURE_ORDER = [
-    "logRes",
-    "logBlur",
-    "logGlare",
-    "logShadow",
-    "logContrast",
-    "logGeom",
-    "logMin",
+    "rawProduct",
+    "minFactor",
+    "geoMean",
+    "fRes",
+    "fBlur",
+    "fGlare",
+    "fShadow",
+    "fContrast",
+    "fGeom",
 ]
 
 
-def _fit_logistic_l2(X: np.ndarray, y: np.ndarray, l2_reg: float = 0.04, epochs: int = 2600, lr: float = 0.25) -> tuple[np.ndarray, float]:
+def _fit_logistic_l2(X: np.ndarray, y: np.ndarray, l2_reg: float = 0.03, epochs: int = 2400, lr: float = 0.30) -> tuple[np.ndarray, float]:
     """
-    Deterministic projected-gradient monotonic L2-regularized log-linear logistic regression.
-    Lower-bounding each weight at >= 0.35 preserves conjunctive bottleneck gating:
-    severe blur, glare, low contrast, low resolution, or distortion cannot be masked
-    by unrelated flat geometry.
+    Deterministic projected-gradient monotonic L2-regularized logistic regression
+    on [0, 1] optical factors + conjunctive minFactor / rawProduct / geoMean.
     """
     n, d = X.shape
-    w = np.full(d, 0.95, dtype=np.float64)
-    b = 2.4
-    min_w = np.array([0.75, 0.85, 0.80, 0.35, 0.65, 0.55, 0.95], dtype=np.float64)
+    w = np.full(d, 0.5, dtype=np.float64)
+    b = -2.2
+    min_w = np.array([0.5, 0.8, 0.4, 0.2, 0.25, 0.25, 0.1, 0.2, 0.2], dtype=np.float64)
 
     for _ in range(epochs):
         z = X @ w + b
         p = 1.0 / (1.0 + np.exp(-np.clip(z, -30.0, 30.0)))
         err = p - y
-        grad_w = (X.T @ err) / n + l2_reg * (w - 0.95)
-        grad_b = float(np.mean(err)) + 0.02 * (b - 2.4)
-        w = np.maximum(min_w, np.minimum(3.5, w - lr * grad_w))
-        b = max(1.2, min(3.2, b - lr * grad_b))
+        grad_w = (X.T @ err) / n + l2_reg * w
+        grad_b = float(np.mean(err))
+        w = np.maximum(min_w, np.minimum(5.0, w - lr * grad_w))
+        b -= lr * grad_b
 
     return w, float(b)
 
@@ -442,10 +439,10 @@ def _fit_platt_1d(logits: np.ndarray, y: np.ndarray) -> tuple[float, float]:
         z = a * logits + c
         p = 1.0 / (1.0 + np.exp(-np.clip(z, -30.0, 30.0)))
         err = p - y
-        grad_a = float(np.dot(err, logits) / n) + 0.02 * (a - 1.0)
-        grad_c = float(np.mean(err)) + 0.05 * c
-        a = max(0.35, min(2.0, a - 0.10 * grad_a))
-        c = max(-0.8, min(0.8, c - 0.10 * grad_c))
+        grad_a = float(np.dot(err, logits) / n) + 0.01 * (a - 1.0)
+        grad_c = float(np.mean(err)) + 0.01 * c
+        a = max(0.30, min(2.2, a - 0.12 * grad_a))
+        c -= 0.12 * grad_c
     return float(a), float(c)
 
 
@@ -504,16 +501,16 @@ def main() -> None:
     rng = random.Random(20261207)
     engine = RapidOCREngine()
 
-    # Entity-disjoint product clusters across 9 declaration types (360 labeled patches: 20 products x 9 x 2)
+    # Entity-disjoint product clusters across 9 declaration types (270 labeled patches: 15 products x 9 x 2)
     fields = list(DECLARATION_PROFILES.keys())
     samples: list[dict[str, Any]] = []
-    product_groups = list(range(20))  # 20 distinct packaging products -> 360 patches
+    product_groups = list(range(15))  # 15 distinct packaging products -> 270 patches
     rng.shuffle(product_groups)
-    train_groups = set(product_groups[:12])   # 60% = 216 patches
-    val_groups = set(product_groups[12:16])   # 20% = 72 patches (Platt scaling)
-    test_groups = set(product_groups[16:])    # 20% = 72 patches (held-out eval)
+    train_groups = set(product_groups[:9])    # 60% = 162 patches
+    val_groups = set(product_groups[9:12])    # 20% = 54 patches (Platt scaling)
+    test_groups = set(product_groups[12:])    # 20% = 54 patches (held-out eval)
 
-    for prod_id in range(20):
+    for prod_id in range(15):
         split = "train" if prod_id in train_groups else ("val" if prod_id in val_groups else "test")
         for f_idx, field in enumerate(fields):
             prof = DECLARATION_PROFILES[field]

@@ -454,7 +454,8 @@ function evaluateViewCellDetectability(cell, effectiveTargetCharMm, ablationFlag
           (w.logGeom || 0) * safeLog(fGeom) +
           (w.logMin || 0) * safeLog(minFactor) +
           b
-        : (w.fRes || 0) * fRes +
+        : (w.rawProduct || 0) * rawProduct +
+          (w.fRes || 0) * fRes +
           (w.fBlur || 0) * fBlur +
           (w.fGlare || 0) * fGlare +
           (w.fShadow || 0) * fShadow +

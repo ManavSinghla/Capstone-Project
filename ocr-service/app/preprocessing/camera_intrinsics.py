@@ -95,8 +95,9 @@ def calibrate_camera_from_chessboards(
             "views_used": len(obj_points),
         }
 
+    calib_flags = cv2.CALIB_FIX_K3 if len(obj_points) < 10 else 0
     rms, camera_matrix, dist_coeffs, rvecs, tvecs = cv2.calibrateCamera(
-        obj_points, img_points, img_size, None, None
+        obj_points, img_points, img_size, None, None, flags=calib_flags
     )
 
     per_view_errors: list[float] = []
@@ -147,7 +148,7 @@ def _scale_camera_matrix_to_image(
 def undistort_image_with_intrinsics(
     image: np.ndarray,
     camera_intrinsics: Optional[dict[str, Any]],
-    alpha: float = 0.0,
+    alpha: float = 1.0,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """
     Remove radial and tangential lens distortion using supplied camera intrinsics
@@ -189,7 +190,15 @@ def undistort_image_with_intrinsics(
 
     new_K, _ = cv2.getOptimalNewCameraMatrix(K, dist, (w, h), alpha_clamped, (w, h))
     map1, map2 = cv2.initUndistortRectifyMap(K, dist, None, new_K, (w, h), cv2.CV_32FC1)
-    undistorted = cv2.remap(image, map1, map2, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    # Use neutral edge median fill so outer border doesn't clip package corners or smear edge lines
+    bg_val = (
+        tuple(int(v) for v in np.median(image[0, :, :], axis=0))
+        if len(image.shape) == 3
+        else int(np.median(image[0, :]))
+    )
+    undistorted = cv2.remap(
+        image, map1, map2, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=bg_val
+    )
 
     grid_y, grid_x = np.mgrid[0:h:max(1, h // 16), 0:w:max(1, w // 16)]
     dx = map1[grid_y, grid_x] - grid_x.astype(np.float32)
@@ -221,37 +230,42 @@ def estimate_plumbline_radial_distortion(image: np.ndarray) -> dict[str, Any]:
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if len(image.shape) == 3 else image
     h, w = gray.shape[:2]
     edges = cv2.Canny(gray, 55, 150)
-    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+
+    # Separate nearly-horizontal and nearly-vertical boundary arcs via directional Sobel masks
+    # so closed package rectangles break cleanly at corners into measurable 1D border lines.
+    gx = np.abs(cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3))
+    gy = np.abs(cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3))
+    horiz_edges = np.where((edges > 0) & (gy > gx * 1.4), edges, np.uint8(0))
+    vert_edges = np.where((edges > 0) & (gx > gy * 1.4), edges, np.uint8(0))
 
     residuals: list[float] = []
-    min_len = max(48.0, 0.25 * min(w, h))
-    for cnt in contours:
-        if len(cnt) < 40:
-            continue
-        x, y, bw, bh = cv2.boundingRect(cnt)
-        span = max(bw, bh)
-        if span < min_len or cv2.contourArea(cnt) > 0:
-            pass
-        pts = cnt.reshape(-1, 2).astype(np.float64)
-        if bw > bh * 2.5 and bw >= min_len:
-            xs, ys = pts[:, 0], pts[:, 1]
-            coef = np.polyfit(xs, ys, 1)
-            pred = coef[0] * xs + coef[1]
-            # Fit quadratic curvature magnitude separately from random noise
-            q_coef = np.polyfit(xs - np.mean(xs), ys, 2)
-            line_res = float(np.sqrt(np.mean((ys - pred) ** 2)))
-            quad_sag = abs(float(q_coef[0])) * ((bw * 0.5) ** 2)
-            if line_res > 0.2 and quad_sag <= 0.25 * min(w, h):
-                residuals.append(min(line_res, quad_sag))
-        elif bh > bw * 2.5 and bh >= min_len:
-            xs, ys = pts[:, 0], pts[:, 1]
-            coef = np.polyfit(ys, xs, 1)
-            pred = coef[0] * ys + coef[1]
-            q_coef = np.polyfit(ys - np.mean(ys), xs, 2)
-            line_res = float(np.sqrt(np.mean((xs - pred) ** 2)))
-            quad_sag = abs(float(q_coef[0])) * ((bh * 0.5) ** 2)
-            if line_res > 0.2 and quad_sag <= 0.25 * min(w, h):
-                residuals.append(min(line_res, quad_sag))
+    min_len = max(64.0, 0.28 * min(w, h))
+
+    for mask_img, is_horiz in [(horiz_edges, True), (vert_edges, False)]:
+        contours, _ = cv2.findContours(mask_img, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)
+        for cnt in contours:
+            if len(cnt) < 40:
+                continue
+            _, _, bw, bh = cv2.boundingRect(cnt)
+            pts = cnt.reshape(-1, 2).astype(np.float64)
+            if is_horiz and bw >= min_len and bw > bh * 3.0:
+                xs, ys = pts[:, 0], pts[:, 1]
+                coef = np.polyfit(xs, ys, 1)
+                pred = coef[0] * xs + coef[1]
+                q_coef = np.polyfit(xs - np.mean(xs), ys, 2)
+                line_res = float(np.sqrt(np.mean((ys - pred) ** 2)))
+                quad_sag = abs(float(q_coef[0])) * ((bw * 0.5) ** 2)
+                if quad_sag <= 0.25 * min(w, h):
+                    residuals.append(min(line_res, quad_sag))
+            elif (not is_horiz) and bh >= min_len and bh > bw * 3.0:
+                xs, ys = pts[:, 0], pts[:, 1]
+                coef = np.polyfit(ys, xs, 1)
+                pred = coef[0] * ys + coef[1]
+                q_coef = np.polyfit(ys - np.mean(ys), xs, 2)
+                line_res = float(np.sqrt(np.mean((xs - pred) ** 2)))
+                quad_sag = abs(float(q_coef[0])) * ((bh * 0.5) ** 2)
+                if quad_sag <= 0.25 * min(w, h):
+                    residuals.append(min(line_res, quad_sag))
 
     if not residuals:
         return {

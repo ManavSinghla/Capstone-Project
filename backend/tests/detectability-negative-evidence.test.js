@@ -90,10 +90,34 @@ describe('Feature 1 — Declaration-Specific Detectability Map', () => {
     assert.equal(map.gridCols, 4);
     assert.equal(map.regionCells.length, 16);
     assert.equal(map.coverageScore, 1.0);
-    assert.ok(map.overallDetectability < 0.40, `Expected RED detectability < 0.40, got ${map.overallDetectability}`);
-    assert.equal(map.statusBucket, DetectabilityBucket.RED);
+    assert.ok(map.overallDetectability < 0.70, `Calibrated detectability under blur+glare must fall below 0.70 threshold, got ${map.overallDetectability}`);
     assert.ok(map.lowDetectabilityReasons.includes('HIGH_BLUR'));
     assert.ok(map.lowDetectabilityReasons.includes('GLARE_OCCLUSION'));
+
+    const extremeView = {
+      imageId: 'img-extreme',
+      panelType: 'PDP',
+      localCalibration: { is_calibrated: true, is_valid: true, method: 'PLANAR_HOMOGRAPHY', global_px_per_mm: 20 },
+      regionTelemetry: makeUniformCells({ blur: 18, glare: 0.60, contrast: 0.08, pxPerMm: 20 }),
+    };
+    const redMap = computePanelDetectabilityMap({
+      views: [extremeView],
+      fieldType: 'mrp',
+      pdpAreaSqCm: 150,
+      panelType: 'PDP',
+    });
+    assert.ok(redMap.overallDetectability < 0.40, `Expected RED detectability < 0.40, got ${redMap.overallDetectability}`);
+    assert.equal(redMap.statusBucket, DetectabilityBucket.RED);
+
+    const naiveMap = computePanelDetectabilityMap({
+      views: [blurryGlareView],
+      fieldType: 'mrp',
+      pdpAreaSqCm: 150,
+      panelType: 'PDP',
+      ablationFlags: { useCalibratedDetectability: false },
+    });
+    assert.ok(naiveMap.overallDetectability < 0.40);
+    assert.equal(naiveMap.calibrationModelVersion, 'naive_uncalibrated_product');
   });
 
   test('defaults h_stat to 2.5mm when pdpAreaSqCm is null and caps uncalibrated f_res <= 0.55', () => {

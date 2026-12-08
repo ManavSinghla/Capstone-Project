@@ -151,30 +151,6 @@ def compare_two_views(view_a: dict[str, Any], view_b: dict[str, Any]) -> dict[st
             4,
         )
 
-    combined_overlap = round(
-        float(max(geom_overlap, 0.65 * geom_overlap + 0.35 * text_sim, 0.5 * bbox_iou + 0.5 * text_sim if bbox_iou > 0 else 0.0)),
-        4,
-    )
-
-    panel_a = str(view_a.get("panel_type") or "PDP").strip().upper()
-    panel_b = str(view_b.get("panel_type") or "BACK").strip().upper()
-    blank_different_panels = (
-        panel_a != panel_b
-        and good_matches == 0
-        and not texts_a
-        and not texts_b
-    )
-    is_phash_dup = (
-        not blank_different_panels
-        and phash_dist is not None
-        and phash_dist <= 6
-        and (
-            text_sim >= 0.35
-            or inliers >= 6
-            or bbox_iou >= 0.45
-            or (not texts_a and not texts_b and panel_a == panel_b)
-        )
-    )
     def _is_sane_homography(H: Optional[list[list[float]]]) -> bool:
         if not H or len(H) != 3:
             return False
@@ -190,6 +166,40 @@ def compare_two_views(view_a: dict[str, Any], view_b: dict[str, Any]) -> dict[st
             return False
 
     sane_h = _is_sane_homography(homography_matrix)
+    has_both_texts = bool(texts_a) and bool(texts_b)
+    contradictory_texts = has_both_texts and text_sim < 0.25
+
+    combined_overlap = round(
+        float(
+            max(
+                geom_overlap if (sane_h or text_sim >= 0.15) else 0.0,
+                0.65 * geom_overlap + 0.35 * text_sim,
+                (0.5 * bbox_iou + 0.5 * text_sim) if (bbox_iou > 0 and (not has_both_texts or text_sim >= 0.15)) else 0.0,
+            )
+        ),
+        4,
+    )
+
+    panel_a = str(view_a.get("panel_type") or "PDP").strip().upper()
+    panel_b = str(view_b.get("panel_type") or "BACK").strip().upper()
+    blank_different_panels = (
+        panel_a != panel_b
+        and good_matches == 0
+        and not texts_a
+        and not texts_b
+    )
+    is_phash_dup = (
+        not blank_different_panels
+        and not contradictory_texts
+        and phash_dist is not None
+        and phash_dist <= 6
+        and (
+            text_sim >= 0.35
+            or (sane_h and inliers >= 6)
+            or bbox_iou >= 0.45
+            or (not texts_a and not texts_b and panel_a == panel_b)
+        )
+    )
     if (
         combined_overlap >= 0.55
         or (sane_h and inliers >= 10 and text_sim >= 0.45)

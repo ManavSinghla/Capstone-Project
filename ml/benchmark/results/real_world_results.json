@@ -1,6 +1,6 @@
 {
   "environmentMeta": {
-    "pythonVersion": "3.14.7",
+    "pythonVersion": "3.9.6",
     "ocrEngineMode": "SYNTHETIC_OPTICAL_MODEL",
     "nodeComplianceEngine": "backend/src/services/benchmark-eval-cli.js",
     "seed": 42,
@@ -14,8 +14,8 @@
       "ablation_no_correlation_fusion",
       "full_system"
     ],
-    "annotationsDir": "C:\\LPU\\Capstone Project\\backend\\storage\\uploads\\_benchmarks\\annotations",
-    "totalDurationMs": 77792
+    "annotationsDir": "/Users/yatharth/Downloads/Capstone-Project/backend/storage/uploads/_benchmarks/annotations",
+    "totalDurationMs": 52476
   },
   "datasetScope": "REAL_WORLD",
   "sampleCount": 0,
@@ -45,7 +45,7 @@
     "curvatureRobustness": null
   },
   "perConditionMetrics": {},
-  "durationMs": 1,
+  "durationMs": 0,
   "ablations": {
     "baseline": {
       "config": "baseline",
@@ -83,7 +83,7 @@
         "curvatureRobustness": null
       },
       "perConditionMetrics": {},
-      "durationMs": 1
+      "durationMs": 0
     },
     "ablation_no_detectability": {
       "config": "ablation_no_detectability",
